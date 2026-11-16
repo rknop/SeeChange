@@ -18,7 +18,6 @@ from util.logger import SCLogger
 from models.base import Base, UUIDMixin, SeeChangeBase, PGDB
 
 
-
 class CodeVersion(Base, UUIDMixin):
     __tablename__ = 'code_versions'
 
@@ -482,9 +481,7 @@ class Provenance(Base):
             return { r['process']: Provenance( dont_update_id=True, **r ) for r in rows }
 
 
-    def update_id(self):
-
-        """Update the id using the code_version, process, parameters and upstream_hashes."""
+    def _determine_id( self ):
         if self.process is None or self.parameters is None or self.code_version_id is None:
             raise ValueError('Provenance must have process, code_version_id, and parameters defined. ')
 
@@ -505,7 +502,23 @@ class Provenance(Base):
         )
         json_string = json.dumps(superdict, sort_keys=True, cls=NumpyAndUUIDJsonEncoder)
 
-        self._id = base64.b32encode(hashlib.sha256(json_string.encode("utf-8")).digest()).decode()[:20]
+        # In retrospect, I wish we'd used md5sums and encoded it as a UUID
+        return base64.b32encode(hashlib.sha256(json_string.encode("utf-8")).digest()).decode()[:20]
+
+    def update_id( self, validate=True ):
+        """Update the id using the code_version, process, parameters and upstream_hashes."""
+
+        if self._upstreams is None:
+            raise RuntimeError( "Can't call update_id until upstreams is set." )
+
+        newid = self._determine_id()
+        if ( self._id is not None ) and ( self._id != newid ):
+            if validate:
+                raise ValueError( f"Provenance.update_id got an inconsistent id: old {self._id}, new {newid}" )
+            else:
+                SCLogger( f"Provenance.update_id got an inconsistent id: old {self._id}, new {newid}; resetting." )
+
+        self._id = newid
 
 
     @classmethod
@@ -858,11 +871,22 @@ class ProvenanceTag(Base, UUIDMixin):
 
         # First, make sure that provs doesn't have multiple entries for
         #   processes other than 'referencing'
-        seen = set()
+        provsofprocess = {}
         for p in provs:
-            if ( p.process != 'referencing' ) and ( p.process in seen ):
-                raise ValueError( f"Process {p.process} is in the list of provenances more than once!" )
-            seen.add( p.process )
+            if p.process not in provsofprocess:
+                provsofprocess[ p.process ] = []
+            provsofprocess[ p.process ].append( p )
+        if any( len(p) > 1 for p in provsofprocess.values() ):
+            strio = io.StringIO()
+            strio.write( "The following processes were given more than one provenance: " )
+            first = True
+            for proc, provs in provsofprocess.items():
+                if len(provs) > 1:
+                    if not first:
+                        strio.write( "; " )
+                    first = False
+                    strio.write( f"{proc}: {','.join( [p.id for p in provs] )}" )
+            raise ValueError( strio.getvalue() )
 
         # Use direct postgres connection rather than SQLAlchemy so that we can
         #   lock tables without a world of hurt.  (See massive comment in
@@ -887,16 +911,10 @@ class ProvenanceTag(Base, UUIDMixin):
             missing = set()
             conflict = set()
             for row in rows:
-                if row['process'] == 'referencing':
-                    if 'referencing' not in known:
-                        known['referencing'] = [ row['_id'] ]
-                    else:
-                        known['referencing'].append( row['_id'] )
-                else:
-                    if row['process'] in known:
-                        raise RuntimeError( f"Database corruption error!  The process {row['process']} "
-                                            f"has more than one entry for provenance tag {tag}." )
-                    known[row['process']] = row['_id']
+                if row['process'] in known:
+                    raise RuntimeError( f"Database corruption error!  The process {row['process']} "
+                                        f"has more than one entry for provenance tag {tag}." )
+                known[row['process']] = row['_id']
 
             if len(known) == 0:
                 # If the provenance tag didn't exist at all, then create it even
@@ -904,42 +922,63 @@ class ProvenanceTag(Base, UUIDMixin):
                 add_missing_processes_to_provtag = True
 
             for prov in provs:
-                # Special case handling for 'referencing', because there we do allow
-                #   multiple provenances tagged with the same tag.
-                # ...OR DO WE?  I don't think we do any more?
-                if prov.process == 'referencing':
-                    if 'referencing' not in known:
-                        known['referencing'] = []
-                    if prov.id not in known['referencing']:
-                        if add_missing_processes_to_provtag:
-                            mustadd.add( prov )
-                            known['referencing'].append( prov.id )
-                        else:
-                            missing.add( prov )
-                else:
-                    if prov.process not in known:
-                        if add_missing_processes_to_provtag:
-                            mustadd.add( prov )
-                        else:
-                            missing.add( prov )
-                            known[prov.process] = prov.id
-                    elif known[prov.process] != prov.id:
-                        conflict.add( prov )
+                if prov.process not in known:
+                    if add_missing_processes_to_provtag:
+                        mustadd.add( prov )
+                    else:
+                        missing.add( prov )
+                        known[prov.process] = prov.id
+                elif known[prov.process] != prov.id:
+                    conflict.add( prov )
 
-            return known, mustadd, missing, conflict
+            if len( conflict ) != 0:
+                nl2sp = "\n  "
+                nl4sp = "\n    "
+                strio = io.StringIO()
+                strio.write( f"The following provenances do not match the existing provenance for tag {tag}:" )
+                for prov in conflict:
+                    strio.write( f"{nl4sp}{prov.process}: {prov.id}  (existing: {known[prov.process]})" )
+                SCLogger.error( strio.getvalue() )
+                for prov in conflict:
+                    cv = CodeVersion.get_by_id( prov.code_version_id, pgdb=pgdb )
+                    upstrids = sorted( [ u.id for u in prov.get_upstreams( pgdb=pgdb, save_to_object=True ) ] )
+                    strio.write( f"{nl2sp}{prov.process}: new provenance {prov.id} has:" )
+                    strio.write( f"{nl4sp}Code version: {cv.version_major}.{cv.version_minor}.{cv.version_patch}" )
+                    strio.write( f"{nl4sp}Parameters:\n" )
+                    strio.write( f"{textwrap.indent(json.dumps(prov.parameters, indent=4), '      ')}" )
+                    strio.write( f"{nl4sp}Upstreams: {upstrids}" )
+                    existingprov = Provenance.get( known[prov.process], pgdb=pgdb )
+                    cv = CodeVersion.get_by_id( existingprov.code_version_id, pgdb=pgdb )
+                    upstrids = sorted( [ u.id for u in existingprov.get_upstreams( pgdb=pgdb, save_to_object=True ) ] )
+                    strio.write( f"{nl2sp}{prov.process}: existing provenance {existingprov.id} has:" )
+                    strio.write( f"{nl4sp}Code version: {cv.version_major}.{cv.version_minor}.{cv.version_patch}" )
+                    strio.write( f"{nl4sp}Parameters:\n" )
+                    strio.write( f"{textwrap.indent(json.dumps(prov.parameters, indent=4), '      ')}" )
+                    strio.write( f"{nl4sp}Upstreams: {upstrids}" )
+                raise RuntimeError( strio.getvalue() )
+
+            if len( missing ) != 0:
+                strio = io.StringIO()
+                strio.write( f"The following provenances are not associated with provenance tag {tag}:\n " )
+                for prov in missing:
+                    strio.write( f"   {prov.process}: {prov.id}\n" )
+                SCLogger.error( strio.getvalue() )
+                raise RuntimeError( strio.getvalue() )
+
+            return mustadd
 
         with PGDB( pgdb, dictcursor=True) as pgdb:
-            known, mustadd, missing, conflict = _search_for_provtag( tag, provs, pgdb )
+            try:
+                mustadd = _search_for_provtag( tag, provs, pgdb )
 
-            # See if we need to add stuff; if so, lock the table, search again, and add
-            if ( len(missing) == 0 ) and ( len(conflict) == 0 ) and ( len(mustadd) > 0 ):
-                # Rollback the databse to free up any shared locks we may have incidentally
-                #   acquired, so that multiple processes doing this at once won't deadlock here.
-                pgdb.rollback()
-                try:
+                # If we need to add stuff, lock the table, search again, and add
+                if len(mustadd) > 0:
+                    # Rollback the database to free up any shared locks we may have incidentally
+                    #   acquired, so that multiple processes doing this at once won't deadlock here.
+                    pgdb.rollback()
                     pgdb.execute_nofetch( "LOCK TABLE provenance_tags" )
-                    known, mustadd, missing, conflict = _search_for_provtag( tag, provs, pgdb )
-                    if ( len(missing) == 0 ) and ( len(conflict) == 0 ) and ( len(mustadd) > 0 ):
+                    mustadd = _search_for_provtag( tag, provs, pgdb )
+                    if len(mustadd) > 0:
                         for prov in mustadd:
                             pgdb.execute_nofetch( sql.SQL( textwrap.dedent(
                                 """\
@@ -948,22 +987,6 @@ class ProvenanceTag(Base, UUIDMixin):
                                 """
                             ) ).format( tag=tag, provid=prov.id, uuid=uuid.uuid4() ) )
                         pgdb.commit()
-                finally:
-                    # Free that lock!
-                    pgdb.rollback()
-
-        if len( conflict ) != 0:
-            strio = io.StringIO()
-            strio.write( f"The following provenances do not match the existing provenance for tag {tag}:\n " )
-            for prov in conflict:
-                strio.write( f"   {prov.process}: {prov.id}  (existing: {known[prov.process]})\n" )
-            SCLogger.error( strio.getvalue() )
-            raise RuntimeError( strio.getvalue() )
-
-        if len( missing ) != 0:
-            strio = io.StringIO()
-            strio.write( f"The following provenances are not associated with provenance tag {tag}:\n " )
-            for prov in missing:
-                strio.write( f"   {prov.process}: {prov.id}\n" )
-            SCLogger.error( strio.getvalue() )
-            raise RuntimeError( strio.getvalue() )
+            finally:
+                # Make sure to free any locks we got
+                pgdb.rollback()
