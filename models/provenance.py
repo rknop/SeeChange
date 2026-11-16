@@ -953,7 +953,7 @@ class ProvenanceTag(Base, UUIDMixin):
                     strio.write( f"{nl2sp}{prov.process}: existing provenance {existingprov.id} has:" )
                     strio.write( f"{nl4sp}Code version: {cv.version_major}.{cv.version_minor}.{cv.version_patch}" )
                     strio.write( f"{nl4sp}Parameters:\n" )
-                    strio.write( f"{textwrap.indent(json.dumps(prov.parameters, indent=4), '      ')}" )
+                    strio.write( f"{textwrap.indent(json.dumps(existingprov.parameters, indent=4), '      ')}" )
                     strio.write( f"{nl4sp}Upstreams: {upstrids}" )
                 raise RuntimeError( strio.getvalue() )
 
