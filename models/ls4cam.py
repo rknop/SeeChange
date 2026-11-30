@@ -1137,7 +1137,9 @@ class LS4Cam(Instrument):
                 if filepath is not None:
                     break
                 searchdate = filedate + datetime.timedelta( days=delta )
-                for masterdirec in ( pathlib.Path("/m4616/tmp"), pathlib.Path("/m4616/ls4-raw" ) ):
+                for masterdirec in ( pathlib.Path( "/ls4/ls4-raw/ls4_data" ),
+                                     pathlib.Path( "/m4616/tmp" ),
+                                     pathlib.Path( "/m4616/ls4-raw" ) ):
                     if filepath is not None:
                         break
                     direcs = masterdirec.glob( f'{searchdate.year:04d}{searchdate.month:02d}{searchdate.day:02d}*' )

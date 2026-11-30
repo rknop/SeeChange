@@ -264,8 +264,8 @@ class Subtractor:
         """
         new_image_data = new_image.data - new_bg.counts
         ref_image_data = ref_image.data - ref_bg.counts
-        new_image_noise = new_image.bkg_rms_estimate
-        ref_image_noise = ref_image.bkg_rms_estimate
+        new_image_noise = new_bg.noise
+        ref_image_noise = ref_bg.noise
         new_image_flux_zp = 10 ** (0.4 * new_zp.zp)
         ref_image_flux_zp = 10 ** (0.4 * ref_zp.zp)
         # TODO: consider adding an estimate for the astrometric uncertainty dx, dy

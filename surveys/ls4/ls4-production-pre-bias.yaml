@@ -7,3 +7,8 @@ pipeline:
 
 preprocessing:
   steps_required: [ 'overscan' ]
+  # This next one isn't even used, and it's not
+  #   the current value, but it's here so that
+  #   we'll get the same provenance hash as
+  #   when we ran this before.
+  flat_provtag: flat20261109
