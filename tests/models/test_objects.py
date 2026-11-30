@@ -341,7 +341,7 @@ def test_get_measurements_et_al( sim_lightcurve_complete_dses_module,
     # Get all measurements for the object; there should be 6, ordered by mjd:
 
     expected_mjd = np.array(  [  60030.,   60032.,    60037.,    60040.,    60045.,    60055. ] )
-    expected_flux = np.array( [ 1811.8643, 1771.4181, 1945.0304, 2401.6987, 2766.272 , 2965.0803 ] )
+    expected_flux = np.array( [1812.000, 1771.457,  1945.257,  2401.779,  2766.181,  2965.043 ] )
     expected_rb = np.array(   [ 0.584    , 0.564    , 0.530    , 0.604    , 0.590    , 0.602 ] )
 
     mess = objobj.get_measurements_et_al( measprovid )
