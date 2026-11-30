@@ -129,7 +129,10 @@ def test_inject_fakes( decam_fakeset ):
         dflux = np.sqrt( ( 1. / weight[ ymin:ymax, xmin:xmax ][wpos]
                            - 1. / fakeset.image.weight[ ymin:ymax, xmin:xmax ][wpos] ).sum() )
         expectedflux = 10 ** ( ( mag - fakeset.zp.zp ) / -2.5 )
-        assert flux == pytest.approx( expectedflux, abs=3.*dflux )
+        # ...how irritating.  At some point, something about pytest changed so that
+        #   it could no longer take a numpy.float32(scalar) as the argument of abs=.
+        #   Hence the float() below.
+        assert flux == pytest.approx( expectedflux, abs=3. * float(dflux) )
 
         # do this to make sure nothing outside the place where stuff got added was changed
         tmpimg[ ymin:ymax, xmin:xmax ] = 0.
