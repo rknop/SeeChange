@@ -11,7 +11,41 @@ from models.provenance import ProvenanceTag, Provenance, CodeVersion
 from util.util import NotDefined, NoValue
 from util.logger import SCLogger
 
+from pipeline.parameters import Parameters
 from pipeline.processobject import ProcessObject
+
+
+class ParsPipeline( Parameters ):
+    # This should be used as a base class for the Pars classes for
+    #   individual pipelnes.  For example, ImageReductionPipeline
+    #   doesn't add any additional parameters.
+    
+    def __init__( self ):
+        super().__init__()
+
+        self.add_par(
+            name = 'save',
+            default = True,
+            par_types = bool,
+            docstring = "If True (default), save the results of the pipeline run.",
+            critical = False
+        )
+
+        self.add_par(
+            name = 'save_after_each_step',
+            default = False,
+            par_types = bool,
+            docstring = "If True (default is False), save the results after every step",
+            critical = False
+        )
+
+        self.add_par(
+            name = 'save_after_steps',
+            default = [],
+            par_types = list,
+            docstring = "List of intermediate steps after which we should save products.",
+            critical = False
+        )
 
 
 class Pipeline( ProcessObject ):
@@ -909,7 +943,7 @@ class Pipeline( ProcessObject ):
                     just_saved = True
             except Exception as ex:
                 had_exception = True
-                strio = io.StringiO()
+                strio = io.StringIO()
                 strio.write( f"Exception on step {step}\n" )
                 traceback.print_exception( ex, file=strio )
                 SCLogger.error( strio.getvalue() )

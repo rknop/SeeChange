@@ -315,16 +315,13 @@ def cache_dir():
 @pytest.fixture(scope="session", autouse=True)
 def data_dir():
     temp_data_folder = FileOnDiskMixin.local_path
-    tdf = pathlib.Path( temp_data_folder )
-    tdf.mkdir( exist_ok=True, parents=True )
-    with open( tdf / 'placeholder', 'w' ):
+    temp_data_folder.mkdir( exist_ok=True, parents=True )
+    with open( temp_data_folder / 'placeholder', 'w' ):
         pass  # make an empty file inside this folder to make sure it doesn't get deleted on "remove_data_from_disk"
-
-    # SCLogger.debug(f'temp_data_folder: {temp_data_folder}')
 
     yield temp_data_folder
 
-    ( tdf / 'placeholder' ).unlink( missing_ok=True )
+    ( temp_data_folder / 'placeholder' ).unlink( missing_ok=True )
 
     # remove all the files created during tests
     # make sure the test config is pointing the data_dir

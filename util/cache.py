@@ -215,8 +215,8 @@ def is_in_cache( cls, cache_dir, filepath ):
     filepath = pathlib.Path( filepath )
     cache_dir = pathlib.Path( cache_dir ).resolve()
 
-    return ROB YOU WERE HERE
-            
+    raise RuntimeError( "ROB YOU WERE HERE" )
+
 
 def copy_from_cache( cls, cache_dir, filepath, add_to_dict=None, symlink=False ):
     """Copy and reconstruct an object from the cache directory.

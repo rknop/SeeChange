@@ -77,7 +77,7 @@ def test_calibrator_set_create( bogus_image_factory, bogus_datafile_factory ):
 
         # Test get_for_image_set
 
-        newcset = Calibratorset.get_for_image_set( cset.provenace_id, zero_image=zero.id, flat_image=flat.id,
+        newcset = CalibratorSet.get_for_image_set( cset.provenace_id, zero_image=zero.id, flat_image=flat.id,
                                                    linearity_datafile=linearity.id )
         assert newcset.id == cset.id
         assert newcset.provenance_id == cset.provenance_id
@@ -97,9 +97,9 @@ def test_calibrator_set_create( bogus_image_factory, bogus_datafile_factory ):
         assert newcset.datafile( 'flat' ) is None
         assert newcset.datafile( 'zero' ) is None
         assert newcset.datafile( 'foo' ) is None
-        
+
         # TODO test get_for_image_set with many_ok = True
-        
+
     finally:
         with PGDB() as pgdb:
             nukes.reverse()

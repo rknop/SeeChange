@@ -124,12 +124,13 @@ class ExposureSplitter( ProcessObject ):
                                     deep_copy_products=self.pars.deep_copy_procuts )
                      for i in section_id ]
             for secid, pip in zip( section_id, pips ):
-                pip.products[improp] = Image.from_exposure( pipeline.exposure, secid )
+                pip.products[improp] = Image.from_exposure( pipeline.products['exposure'], secid )
 
             return pips
 
         else:
-            if ( improp in pipeline.products ) and ( pipeline.products[improp] is not None ):
+            if ( ( improp in pipeline.products ) and ( pipeline.products[improp] is not None ) and
+                 ( pipeline.products[improp] != util.util.NotDefined ) ):
                 if pipeline.products[improp].section_id != section_id:
                     raise ValueError( f"Ran ExposureSplitter with section_id={section_id} on a pipeline "
                                       f"that already had an image with sectoin_id "
@@ -137,5 +138,5 @@ class ExposureSplitter( ProcessObject ):
                 return pipeline.products[ improp ]
             else:
                 SCLogger.info( f"Exposure splitter exracting section {section_id}")
-                pipeline.products[ improp ] = Image.from_exposure( pipeline.exposure, secid )
+                pipeline.products[ improp ] = Image.from_exposure( pipeline.products['exposure'], section_id )
                 return pipeline.products[ improp ]

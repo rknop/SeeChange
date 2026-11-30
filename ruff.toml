@@ -13,6 +13,10 @@ exclude = [
     "util/rkauth_client.py"
 ]
 
+# ruff changed its default behavior to show human-readable names, which
+#  aren't what you use with #noqa, so make it give us what's useful.
+output-prefer-rule-codes = true
+
 # Formatting standards
 line-length = 120
 indent-width = 4

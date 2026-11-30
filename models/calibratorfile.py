@@ -17,7 +17,7 @@ from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.schema import UniqueConstraint
 
 from models.base import Base, UUIDMixin, PsycopgConnection
-from models.enums_and_bitflags import CalibratorTypeConverter, CalibratorSetConverter, FlatTypeConverter
+from models.enums_and_bitflags import CalibratorTypeConverter, CalibratorSetTypeConverter, FlatTypeConverter
 
 from util.logger import SCLogger
 
@@ -55,15 +55,15 @@ class CalibratorFile(Base, UUIDMixin):
 
     @hybrid_property
     def calibrator_set( self ):
-        return CalibratorSetConverter.convert( self._calibrator_set )
+        return CalibratorSetTypeConverter.convert( self._calibrator_set )
 
     @calibrator_set.expression
     def calibrator_set( cls ):  # noqa: N805
-        return sa.case( CalibratorSetConverter.dict, value=cls._calibrator_set )
+        return sa.case( CalibratorSetTypeConverter.dict, value=cls._calibrator_set )
 
     @calibrator_set.setter
     def calibrator_set( self, value ):
-        self._calibrator_set = CalibratorSetConverter.convert( value )
+        self._calibrator_set = CalibratorSetTypeConverter.convert( value )
 
     _flat_type = sa.Column(
         sa.SMALLINT,
@@ -188,15 +188,15 @@ class CalibratorFileDownloadLock(Base, UUIDMixin):
 
     @hybrid_property
     def calibrator_set( self ):
-        return CalibratorSetConverter.convert( self._calibrator_set )
+        return CalibratorSetTypeConverter.convert( self._calibrator_set )
 
     @calibrator_set.expression
     def calibrator_set( cls ):  # noqa: N805
-        return sa.case( CalibratorSetConverter.dict, value=cls._calibrator_set )
+        return sa.case( CalibratorSetTypeConverter.dict, value=cls._calibrator_set )
 
     @calibrator_set.setter
     def calibrator_set( self, value ):
-        self._calibrator_set = CalibratorSetConverter.convert( value )
+        self._calibrator_set = CalibratorSetTypeConverter.convert( value )
 
     _flat_type = sa.Column(
         sa.SMALLINT,
@@ -252,7 +252,7 @@ class CalibratorFileDownloadLock(Base, UUIDMixin):
         # SCLogger.debug( f"Heartbeat process starting with instrument={instrument}, section={section}, "
         #                 f"calibset={calibset}, calibtype={calibtype}, flattype={flattype}" )
 
-        calibset = CalibratorSetConverter.to_int( calibset )
+        calibset = CalibratorSetTypeConverter.to_int( calibset )
         calibtype = CalibratorTypeConverter.to_int( calibtype )
         flattype = FlatTypeConverter.to_int( flattype )
 
@@ -382,7 +382,7 @@ class CalibratorFileDownloadLock(Base, UUIDMixin):
                         f"  AND _flat_type{' IS NULL' if flattype is None else '=%(flattype)s'}" )
         subdict = { 'inst': instrument,
                     'sec': section,
-                    'calibset': CalibratorSetConverter.to_int( calibset ),
+                    'calibset': CalibratorSetTypeConverter.to_int( calibset ),
                     'calibtype': CalibratorTypeConverter.to_int( calibtype ),
                     'flattype': FlatTypeConverter.to_int( flattype )
                    }

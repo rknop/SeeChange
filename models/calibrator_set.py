@@ -48,7 +48,16 @@ calibset_datafile_or_image_id = sa.Table(
 )
 
 
-class CalibratorSet( Base, UUIDMixin, HasProvenance ):
+# Issue #516
+#
+# I found a new reason to hate SQLAlchmey
+#
+# If I put "Base" in the list here first, the super().__init__() call
+# below never calls the HasProvenance init.  Yes, SQLAlchemy was not
+# satisfied with totally screwing up your ability to communicate with
+# your SQL database, it ALSO HAD TO FREAKING SCREW UP PYTHON CLASS
+# INHERITANCE.  Why does anybody ever use this?????
+class CalibratorSet( UUIDMixin, HasProvenance, Base ):
     """Represents a collection of datafiles and/or images used in preprocessing.
 
     You can't set fields of this object after creation.  (I mean, you
@@ -71,10 +80,10 @@ class CalibratorSet( Base, UUIDMixin, HasProvenance ):
 
     provenance_id will be None until you call generate_provenance().  This
     happens automatically if you call insert().
-    
-    set_type is one of the integers from 
+
+    set_type is one of the integers from
     enums_and_bitflags.py::CalibratorSetTypeConverter
-    
+
     The only method of general use is insert(), which puts the
     CalibratorSet into the database.
 
@@ -120,7 +129,7 @@ class CalibratorSet( Base, UUIDMixin, HasProvenance ):
           set_type: str or int, required
             The type of calibrator set; one of the values from
             enums_and_bitflags.py::CalibratorSetTypeConverter
-        
+
           created_at, modified: timezone-aware datetime.datetime or None
             Timestamps... don't set these, the database will.  I think.
 
@@ -135,7 +144,9 @@ class CalibratorSet( Base, UUIDMixin, HasProvenance ):
             calibitem.
 
             """
-
+        import pdb; pdb.set_trace()
+        super().__init__()
+        
         self._images = {}
         self.image_ids = {}
         self._datafiles = {}
@@ -260,7 +271,7 @@ class CalibratorSet( Base, UUIDMixin, HasProvenance ):
                 im = self.datafile( attr, pgdb=pgdb )
                 upstreams.add( Provenance.get( im.provenance_id, must_exist=True, pgdb=pgdb ) )
             upstreams = list( upstreams )
-                
+
             prov = Provenance( process=process, upstreams=upstreams, pgdb=pgdb )
             if set_provenance_id:
                 self.provenance_id = prov.id
@@ -418,18 +429,16 @@ class CalibratorSet( Base, UUIDMixin, HasProvenance ):
 
 
     @classmethod
-    def get_for_image_set( self, provenance_id, pgdb=None, many_ok=False, **kwargs ):
+    def get_for_image_set( cls, provenance_id, pgdb=None, many_ok=False, **kwargs ):
         with PGDB( pgdb, dictcursor=True ) as pgdb:
             q = sql.SQL( "SELECT c._id FROM calibrator_sets c\n" )
             dex = 0
-            for kwarg, fid in kwargs:
+            for kwarg, fid in kwargs.items():
                 if kwarg[-6:] == 'image':
-                    base = kwarg[:-6]
                     q += sql.SQL( "INNER JOIN calibset_datafile_or_image_id t{dex}\n"
                                   "  ON t{dex}.calibrator_set_id=c._id AND t{dex}.image_id={imid}\n"
                                  ).format( dex=str(dex), imid=fid )
                 elif kwarg[-9:] == 'datafile':
-                    base = kwarg[:-9]
                     q += sql.SQL( "INNER JOIN calibset_datafile_or_image_id t{dex}\n"
                                   "  ON t{dex}.calibrator_set_id=c._id AND t{dex}.datafile_id={dfid}\n"
                                  ).format( dex=str(dex), dfid=fid )
@@ -444,7 +453,7 @@ class CalibratorSet( Base, UUIDMixin, HasProvenance ):
                 return [ cset ] if many_ok else cset
             elif len(rows) == 0:
                 return None
-    
+
 
     def delete_from_disk_and_database( self, remove_folder=False, remove_downstreams=False, archive=False, pgdb=None ):
         if remove_downstreams:
