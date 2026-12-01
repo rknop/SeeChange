@@ -6,8 +6,9 @@ import numpy as np
 import sep
 
 from models.base import PGDB
+from models.provenance import Provenance
 from models.image import Image
-from models.datafile import DataFile
+from models.calibrator_set import CalibratorSet
 from models.enums_and_bitflags import (
     image_preprocessing_inverse,
     string_to_bitflag,
@@ -95,6 +96,47 @@ class ParsPreprocessor( Parameters ):
                       "Set the raw_data field of image to None in an attempt to preserve memory",
                       critical=False )
 
+        for which in [ 'zero', 'dark', 'linearity', 'flat', 'fringe', 'illumination' ]:
+            self.add_par( name=f'{which}_image_provenance_id',
+                          default=None,
+                          par_types=(str, None),
+                          docstring=f'The provenance id for {which} images to use',
+                          critical=True )
+
+            self.add_par( name=f'{which}_image_provenance_tag',
+                          default=None,
+                          par_types=(str, None),
+                          docstring=( f'The provenance tag for {which} images to use.  Ignored if '
+                                      f'{which}_image_provenance_id is given' ),
+                          critical=False )
+
+            self.add_par( name=f'{which}_image_process',
+                          default=None,
+                          par_types=(str, None),
+                          docstring=f'The process to use with {which}_image_provenance_tag',
+                          critical=False )
+
+            self.add_par( name=f'{which}_datafile_provenance_id',
+                          default=None,
+                          par_types=(str, None),
+                          docstring=f'The provenance id for {which} datafiles to use',
+                          critical=True )
+
+            self.add_par( name=f'{which}_datafile_provenance_tag',
+                          default=None,
+                          par_types=(str, None),
+                          docstring=( f'The provenance tag for {which} datafiles to use.  Ignored if '
+                                      f'{which}_datafile_provenance_id is given' ),
+                          critical=False )
+
+            self.add_par( name=f'{which}_datafile_process',
+                          default=None,
+                          par_types=(str, None),
+                          docstring=f'The process to use with {which}_datafile_provenance_tag',
+                          critical=False )
+
+
+
         self._enforce_no_new_attrs = True
 
         self.override(kwargs)
@@ -107,7 +149,7 @@ class Preprocessor( ProcessObject ):
     _pars_class = ParsPreprocessor
     _process_name = 'preprocessing'
 
-    def __init__(self, **kwargs):
+    def __init__(self, pgdb=None, **kwargs):
         """Create a preprocessor.
 
         Preprocessing is instrument-defined, but usually includes a subset of:
@@ -130,9 +172,23 @@ class Preprocessor( ProcessObject ):
 
         super().__init__( **kwargs )
 
-        # Cached calibrator files
-        self.setpfileids = {}
-        self.stepfiles = {}
+        # Update the *_image_provenance_id and *_datafile_provenance_id parameters
+
+        with PGDB( pgdb ) as pgdb:
+            for which in [ 'zero', 'dark', 'linearity', 'flat', 'fringe', 'illumination' ]:
+                for imdf in [ 'image', 'datafile' ]:
+                    provid = getattr( self.pars, f'{which}_{imdf}_provenance_id' )
+                    if provid is None:
+                        provtag = getattr( self.pars, f'{which}_{imdf}_provenance_tag' )
+                        process = getattr( self.pars, f'{which}_{imdf}_process' )
+                        prov = Provenance.get_for_tag( provtag, process=process, pgdb=pgdb )
+                        if prov is None:
+                            raise RuntimeError( f"Unknown provenance for tag {provtag} process {process}" )
+                        setattr( self.pars, f'{which}_{imdf}_provenance_id', prov.id )
+
+                if ( ( getattr( self.pars, f'{which}_image_provenance_id' ) is not None ) and
+                     ( getattr( self.pars, f'{which}_datafile_provenance_id' ) is not None ) ):
+                    raise ValueError( f"Error, specified provenance_id for both image and datafile for {which}" )
 
 
     def preprocessing_done_bitfield( self ):
@@ -253,6 +309,22 @@ class Preprocessor( ProcessObject ):
             else:
                 # Still stuff to do!
                 self.has_recalculated = True
+
+                # Figure out the calibrator set
+                upstreams = [ getattr( self.pars, f'{which}_image_provenance_id' )
+                              for which in [ 'zero', 'dark', 'linearity', 'flat', 'fringe', 'illumination' ] ]
+                upstreams.extend( [ getattr( self.pars, f'{which}_datafile_provenance_id' )
+                                    for which in [ 'zero', 'dark', 'linearity', 'flat', 'fringe', 'illumination' ] ] )
+                upstreams = list( set( [ u for u in upstreams if u is not None ] ) )
+                calibsetprov = CalibratorSet.generate_provenance( self.instrument, 'secure_calibrators',
+                                                                  upstreams, do_not_insert=True )
+                calibset = CalibratorSet.find_calibset( self.instrument, pipeline.raw_image.mjd,
+                                                        provenance_id=calibsetprov.id,
+                                                        band=pipeline.raw_image.filter,
+                                                        section_id=pipeline.raw_image.section_id )
+                if calibset is None:
+                    raise RuntimeError( "Failed to find calibset for preprocessing." )
+
                 # Overscan is always first (as it reshapes the image)
                 if 'overscan' in stilltodo:
                     SCLogger.debug('preprocessing: overscan and trim')
@@ -282,41 +354,16 @@ class Preprocessor( ProcessObject ):
                     if step == 'overscan':
                         continue
                     SCLogger.debug(f"preprocessing: {step}")
-                    stepfileid = None
-                    # Acquire the calibration file
-                    if True:
-                        raise RuntimeError( "Rob fix this for calibratorset" )
-                    # if f'{step}_fileid' in kwargs:
-                    #     stepfileid = kwargs[ f'{step}_fileid' ]
-                    # elif f'{step}_fileid' in preprocparam:
-                    #     stepfileid = preprocparam[ f'{step}_fileid' ]
-                    # else:
-                    #     raise RuntimeError( f"Can't find calibration file for preprocessing step {step}" )
 
-                    # if stepfileid is None:
-                    #     raise FileNotFoundError( f"Failed to find a {step} calibrator for filter "
-                    #                              f"section {image.section_id}, filter {raw_image.filter}" )
+                    if step in [ 'zero', 'dark', 'flat', 'fringe', 'illumination' ]:
+                        calibfile = calibset.image( step )
+                        if calibfile is None:
+                            raise RuntimeError( f"Can't preprocess; no {step} image" )
+                    elif step == 'linearity':
+                        calibfile = calibset.datafile( step )
+                        if calibfile is None:
+                            raise RuntimeError( f"Can't preprocess; no {step} datafile" )
 
-                    # Use the cached calibrator file for this step if it's the right one; otherwise, grab it
-                    if ( stepfileid in self.stepfilesids ) and ( self.stepfilesids[step] == stepfileid ):
-                        calibfile = self.stepfiles[ step ]
-                    else:
-                        with PGDB() as pgdb:
-                            if step in [ 'zero', 'dark', 'flat', 'illumination', 'fringe' ]:
-                                calibfile = Image.get_by_id( stepfileid, pgdb=pgdb )
-                                if calibfile is None:
-                                    raise RuntimeError( f"Unable to load image id {stepfileid} "
-                                                        f"for preproc step {step}" )
-                            elif step == 'linearity':
-                                calibfile = DataFile.get_by_id( stepfileid, pgdb=pgdb )
-                                if calibfile is None:
-                                    raise RuntimeError( f"Unable to load datafile id {stepfileid} "
-                                                        f"for preproc step {step}" )
-                            else:
-                                raise ValueError( f"Preprocessing step {step} has an unknown "
-                                                  f"file type (image vs. datafile)" )
-                        self.stepfilesids[ step ] = stepfileid
-                        self.stepfiles[ step ] = calibfile
                     if step in [ 'zero', 'dark' ]:
                         # Subtract zeros and darks
                         image.data -= calibfile.data

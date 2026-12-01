@@ -459,7 +459,7 @@ class Provenance(Base):
                                  .format( provid=provid ) )
             if len(rows) == 0:
                 if must_exist:
-                    return RuntimeError( "Failed to find provenance with id {provid}" )
+                    raise RuntimeError( f"Failed to find provenance with id {provid}" )
                 else:
                     return None
             elif len(rows) > 1:
@@ -551,7 +551,7 @@ class Provenance(Base):
                 elif len(rows) == 0:
                     return None
                 else:
-                    pid = rows[0]['id']
+                    pid = rows[0]['_id']
                     if pid not in Provenance._provenance_cache:
                         Provenance._provenance_cache[ pid ] = Provenance( dont_update_id=True, **rows[0] )
                     return Provenance._provenance_cache[ pid ]

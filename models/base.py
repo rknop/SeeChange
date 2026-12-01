@@ -2393,6 +2393,15 @@ class UUIDMixin:
         doc="Unique identifier for this row",
     )
 
+    def __init__( self, id=None, _id=None ):
+        # Gotta call the sqlalchemy intiaizer, I think, until we solve issue #516.
+        _id = asUUID(_id) if _id is not None else asUUID(id) if id is not None else None
+        super().__init__( _id=_id )
+        # But make sure self._id is set to what we really want.  This may be redundant, but
+        #   I don't trust SQLAlchemy to do anything like what I think it's doing.
+        self._id = _id
+
+
     @property
     def id( self ):
         """If the id is None, make one."""

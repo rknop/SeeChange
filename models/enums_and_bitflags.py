@@ -300,6 +300,7 @@ class CatalogExcerptOriginConverter( EnumConverter ):
     _dict_inverse = None
 
 
+# TODO, delete this, it's deprecated
 class CalibratorTypeConverter( EnumConverter ):
     _dict = {
         0: 'unknown',
@@ -315,6 +316,7 @@ class CalibratorTypeConverter( EnumConverter ):
     _dict_inverse = None
 
 
+# TODO, delete this, it's deprecated
 class CalibratorSetTypeConverter( EnumConverter ):
     _dict = {
         0: 'unknown',
@@ -326,6 +328,7 @@ class CalibratorSetTypeConverter( EnumConverter ):
     }
 
 
+# TODO, delete this, it's deprecated
 class FlatTypeConverter( EnumConverter ):
     _dict = {
         0: 'unknown',

@@ -1,5 +1,4 @@
 from models.exposure import Exposure
-from models.calibrator_set import CalibratorSet
 from models.image import Image
 from models.source_list import SourceList
 from models.background import Background
@@ -9,7 +8,6 @@ from models.zero_point import ZeroPoint
 
 from pipeline.pipeline import Pipeline, ParsPipeline
 from pipeline.split_exposure import ExposureSplitter
-from pipeline.secure_calibrator import CalibratorSecurer
 from pipeline.preprocessing import Preprocessor
 from pipeline.detection import Detector
 from pipeline.astro_cal import AstroCalibrator
@@ -34,13 +32,12 @@ class ImageReductionPipeline( Pipeline ):
     _name = "image_reduction"
     _process_name = "image_reduction"
     _pars_class = ParsImageReductionPipeline
-    
-    _all_steps = [ 'split_exposure', 'secure_calibrators', 'preprocessing', 'extraction', 'astrocal', 'photocal' ]
+
+    _all_steps = [ 'split_exposure', 'preprocessing', 'extraction', 'astrocal', 'photocal' ]
 
     _starting_products = { 'exposure': Exposure }
 
     _process_products = { 'split_exposure': [ (Image, 'raw_image') ],
-                          'secure_calibrators': [ (CalibratorSet, 'calibrator_set') ],
                           'preprocessing': [ (Image, 'image') ],
                           'extraction': [ (SourceList, 'sources'),
                                           (Background, 'bg'),
@@ -56,8 +53,7 @@ class ImageReductionPipeline( Pipeline ):
                                      }
 
     _product_upstreams = { 'raw_image': [ 'exposure' ],
-                           'calibrator_set': [],
-                           'image': [ 'raw_image', 'calibrator_set' ],
+                           'image': [ 'raw_image' ],
                            'sources': [ 'image' ],
                            'bg': [ 'sources' ],
                            'psf': [ 'sources' ],
@@ -66,7 +62,6 @@ class ImageReductionPipeline( Pipeline ):
                           }
 
     _process_classes = { 'split_exposure': ExposureSplitter,
-                         'secure_calibrators': CalibratorSecurer,
                          'preprocessing': Preprocessor,
                          'extraction': Detector,
                          'astrocal': AstroCalibrator,

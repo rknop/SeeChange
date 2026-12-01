@@ -893,10 +893,14 @@ def browser():
 # ======================================================================
 # Fake objects for testing stuff
 
-@pytest.fixture
-def bogus_datafile_factory( provenance_base ):
+# It is the responsibility of the code that uses this factory to clean up datafiles it creates
+@pytest.fixture( scope='session' )
+def bogus_datafile_factory():
+    prov = Provenance( process='test_process', parameters={ 'from': 'bogus_datafile_factory' } )
+    prov.insert_if_needed()
+
     def load_bogus_datafile( _id, filepath, provenance_id=None ):
-        provenance_id = provenance_base.id if provenance_id is None else provenance_id
+        provenance_id = prov.id if provenance_id is None else provenance_id
         barf = random.randbytes( 256 )
         md5 = hashlib.md5()
         md5.update( barf )
@@ -909,13 +913,21 @@ def bogus_datafile_factory( provenance_base ):
         df.insert()
         return df
 
-    return load_bogus_datafile
+    yield load_bogus_datafile
+
+    with PGDB() as pgdb:
+        pgdb.execute( sql.SQL( "DELETE FROM provenances WHERE _id={provid}" ).format( provid=prov.id ) )
+        pgdb.commit()
 
 
-@pytest.fixture
-def bogus_image_factory( provenance_base ):
+# It is the responsibility of the code that uses this factory to clean up images it creates
+@pytest.fixture( scope='session' )
+def bogus_image_factory():
+    prov = Provenance( process='test_image', parameters={ 'from': 'bogus_image_factory' } )
+    prov.insert_if_needed()
+
     def load_bogus_image( _id, filepath, provenance_id=None ):
-        provenance_id = provenance_base.id if provenance_id is None else provenance_id
+        provenance_id = prov.id if provenance_id is None else provenance_id
         img = Image( _id=_id,
                      format='fits',
                      type='Sci',
@@ -964,11 +976,19 @@ def bogus_image_factory( provenance_base ):
 
         return img
 
-    return load_bogus_image
+    yield load_bogus_image
+
+    with PGDB() as pgdb:
+        pgdb.execute( sql.SQL( "DELETE FROM provenances WHERE _id={provid}" ).format( provid=prov.id ) )
+        pgdb.commit()
 
 
-@pytest.fixture
-def bogus_sources_factory( provenance_base ):
+# It is the responsibility of the code that uses this factory to clean up source lists it creates
+@pytest.fixture( scope='session' )
+def bogus_sources_factory():
+    prov = Provenance( process='test_process', parameters={ 'from': 'bogus_sources_factory' } )
+    prov.insert_if_needed()
+
     def load_bogus_sources( _id, filepath, image ):
         improv = Provenance.get( image.provenance_id )
         prov = Provenance( code_version_id=improv.code_version_id,
@@ -988,7 +1008,12 @@ def bogus_sources_factory( provenance_base ):
 
         return src
 
-    return load_bogus_sources
+    yield load_bogus_sources
+
+    with PGDB() as pgdb:
+        pgdb.execute( sql.SQL( "DELETE FROM provenances WHERE _id={provid}" ).format( provid=prov.id ) )
+        pgdb.commit()
+
 
 
 @pytest.fixture

@@ -188,7 +188,6 @@ def ls4_calibratorset_loader( ls4_calib_loader, ls4_calib_provs, ls4_chips ):
 
                     cset = CalibratorSet.get_for_image_set( calibsetprov.id, zero_image=zeroid, flat_image=flatid )
                     if cset is None:
-                        import pdb; pdb.set_trace()
                         cset = CalibratorSet( flat_image=flatid,
                                               zero_image=zeroid,
                                               set_type='externally_supplied' )

@@ -35,6 +35,10 @@ pipeline:
   inject_fakes: false
   # inject_fakes: true
 
+
+secure_calibrators:
+  instrument: LS4Cam
+  
 # Need the sep box and filt size for historical reasons
 #  (These used to be the defaults, so some test results
 #   depend on them.)

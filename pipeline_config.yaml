@@ -262,6 +262,20 @@ preprocessing:
   
 
 # ======================================================================
+# Securing calibrators
+#
+# This is not about building them, it's about finding them in the
+# database.
+
+secure_calibrators:
+  # Name of the instrument
+  instrument: LS4Cam
+  # A value from enumes_and_bitflags.py::CalibratorSetTypeConverter
+  calibset: externally_supplied
+  # The rest of these you usually want None, as they will
+  #   be specified by the calibrator set provenance id
+  
+# ======================================================================
 # Extraction, Backgrounding, and PSF are done in one step.
 #
 # (Reason: For background, you might want to find sources to mask them

@@ -1567,6 +1567,8 @@ class Instrument:
 
         return None
 
+    # def preprocessing_calibset( self, calibset_provid, calibs_required=None, section_id=None,
+
     def preprocessing_calibrator_files( self, calibset, flattype, section, filter, mjd,
                                         zero_provid=None, dark_provid=None, flat_provid=None,
                                         linearity_provid=None, fringe_provid=None, illumination_provid=None,

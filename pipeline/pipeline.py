@@ -19,7 +19,7 @@ class ParsPipeline( Parameters ):
     # This should be used as a base class for the Pars classes for
     #   individual pipelnes.  For example, ImageReductionPipeline
     #   doesn't add any additional parameters.
-    
+
     def __init__( self ):
         super().__init__()
 
@@ -944,10 +944,10 @@ class Pipeline( ProcessObject ):
             except Exception as ex:
                 had_exception = True
                 strio = io.StringIO()
-                strio.write( f"Exception on step {step}\n" )
+                strio.write( f"Exception on step {step}: {ex}\n" )
                 traceback.print_exception( ex, file=strio )
                 SCLogger.error( strio.getvalue() )
-                self.exceptions.append( f"Exception on step {step}: {ex}" )
+                self.exceptions.append( ex )
                 if continue_on_exception:
                     SCLogger.warning( "Continuing even though there was an exception!  This is foolish!" )
                 else:
