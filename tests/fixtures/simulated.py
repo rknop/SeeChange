@@ -957,6 +957,10 @@ def sim_lightcurve_diaforcedphot_references_module( sim_lightcurve_reference_mod
     for img in imgs:
         img.delete_from_disk_and_database()
 
+    with PGDB() as pgdb:
+        pgdb.execute( sql.SQL( "DELETE FROM refsets WHERE _id={rsid}" ).format( rsid=refset.id ) )
+        pgdb.commit()
+
 
 # Usually don't use this fixture directly, use the sim_lightcurve_new_ds_factory fixture
 @pytest.fixture( scope='session' )
@@ -1367,3 +1371,8 @@ def sim_lightcurve_lightcurves( sim_lightcurve_persistent_sources,
             for row in rows:
                 img = Image.create( **(row) )
                 img.delete_from_disk_and_database()
+
+        # Provenance tags
+        with PGDB() as pgdb:
+            pgdb.execute( "DELETE FROM provenance_tags WHERE tag='sim_lightcurve_diaforcedphot'" )
+            pgdb.commit()
