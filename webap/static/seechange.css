@@ -29,8 +29,8 @@
 /* Default configuration for page layout elements                     */
 /**********************************************************************/
 
-html { height: 100vh;
-       width: 100vw;
+html { height: 100%;
+       width: 100%;
        margin: 0;
        border: 0;
        padding: 0;
@@ -42,8 +42,7 @@ body { color: var(--main-color);
        background: var(--background-color);
        display: flex;
        flex-direction: column;
-       height: 100vh;
-       width: 100vw;
+       width: 100%;
        padding: 1ex;
        margin: 0;
        border: 0;
@@ -90,7 +89,8 @@ div.vbox100p  { display: flex;
 
 div.scrolltablewrapper { align-self: start;
                          min-height: 0;
-                         overflow-y: scroll;
+                         max-width: 100%;
+                         overflow: auto;
                          border: 2px solid var(--half-faded-color);
                          /* height: 0; */      /* CSS is incredibly mysterious */
                        }
@@ -284,14 +284,14 @@ div.dispblock { display : block; }
                  text-decoration: var(--link-decoration);
                  cursor: pointer; }
 .tooltipsource .tooltiptext, .tooltipcolorlesssource .tooltiptext {
-    visibility: hidden;
+    display: none;
     background-color: var(--tooltip-background);
     border: 1px solid var(--tooltip-border);
     color: var(--tooltip-color);
     z-index: 10;
     position: absolute;
 }
-.tooltipsource:hover .tooltiptext, .tooltipcolorlesssource:hover .tooltiptext { visibility: visible; }
+.tooltipsource:hover .tooltiptext, .tooltipcolorlesssource:hover .tooltiptext { display: block }
 
 /**********************************************************************/
 /* Styles for specific elements                                       */
