@@ -407,6 +407,21 @@ def test_get_measurements_et_al( sim_lightcurve_complete_dses_module,
     # TODO : test thresholds when those are implmeneted
 
 
+
+def test_find_objects( sim_lightcurve_persistent_sources,
+                       sim_lightcurve_complete_dses_module ):
+    # Start by just getting all of them.  (A bad idea in production,
+    #  totally reasonable in this test.)
+    allobjdata = Object.find_objects( provtag='sim_lightcurve' )
+    assert set( allobjdata.keys() ) == { 'params', 'objects' }
+    assert set( allobjdata['objects'].keys() ) == { 'object_id', 'n', 'minmag', 'maxsnr' }
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve' )
+
+    breakpoint()
+    pass
+
+
 def test_object_legacy_survey_match( test_config ):
     liuserver = test_config.value( 'measuring.liumatch_server' )
     objid = uuid.uuid4()
