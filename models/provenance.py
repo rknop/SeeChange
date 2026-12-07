@@ -112,6 +112,7 @@ class CodeVersion(Base, UUIDMixin):
         'test_process' : (0,1,0),
         'test_downstream_process': (0,1,0),
         'test_extra_process': (0,1,0),
+        'copy': (0,1,0),
     }
 
     _code_version_cache = None
@@ -516,7 +517,8 @@ class Provenance(Base):
             if validate:
                 raise ValueError( f"Provenance.update_id got an inconsistent id: old {self._id}, new {newid}" )
             else:
-                SCLogger( f"Provenance.update_id got an inconsistent id: old {self._id}, new {newid}; resetting." )
+                SCLogger.warning( f"Provenance.update_id got an inconsistent id: old {self._id}, "
+                                  f"new {newid}; resetting." )
 
         self._id = newid
 

@@ -62,10 +62,8 @@ def test_image_upstreams_downstreams( ptf_ref, ptf_supernova_image_datastores, p
     try:
         # make a new image with a new provenance
         new_image = Image.copy_image(refimg)
-        newprov = Provenance.get( ptf_ref.provenance_id )
-        newprov.process = 'copy'
-        _ = newprov.upstreams    # Force newprov._upstreams to load
-        newprov.update_id()
+        refprov = Provenance.get( ptf_ref.provenance_id )
+        newprov = Provenance( process='copy', parameters=refprov.parameters, upstreams=refprov.upstreams )
         newprov.insert()
         new_image.provenance_id = newprov.id
         # Not supposed to set _coadd_component_ids directly, so never do

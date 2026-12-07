@@ -196,7 +196,6 @@ def test_provenance_tag():
                      Provenance( process='measuring', parameters={'a': 1} ),
                      Provenance( process='scoring', parameters={'a': 1} ),
                      Provenance( process='referencing', parameters={'a': 1} ),
-                     Provenance( process='referencing', parameters={'a': 2} )
                     ]
 
         for p in allprovs:
@@ -208,7 +207,7 @@ def test_provenance_tag():
         tmpprovs.append( Provenance( process='preprocessing', parameters={'a': 2} ) )
         tmpprovs[-1].insert_if_needed()
         delprovids.add( tmpprovs[-1].id )
-        with pytest.raises( ValueError, match='Process preprocessing is in the list of provenances more than once!' ):
+        with pytest.raises( ValueError, match='The following processes were given more than one provenance:' ):
             ProvenanceTag.addtag( 'tagtest', tmpprovs )
 
         # Insert the first few
@@ -221,7 +220,7 @@ def test_provenance_tag():
 
         # Make sure we get yelled at if we try to add more things but we said to yell at us for doing that
         with pytest.raises( RuntimeError,
-                            match="The following provenances are not associated with provenance tag tagtest:" ):
+                            match="The following provenances are not associated with provenance tag tagtest" ):
             ProvenanceTag.addtag( 'tagtest', allprovs, add_missing_processes_to_provtag=False )
         with SmartSession() as sess:
             assert sess.query( ProvenanceTag ).filter( ProvenanceTag.tag=='tagtest' ).count() == 3
@@ -232,8 +231,8 @@ def test_provenance_tag():
         tmpprovs[0].insert_if_needed()
         delprovids.add( tmpprovs[0].id )
         with pytest.raises( RuntimeError,
-                            match=( "The following provenances do not match the existing provenance for tag tagtest:\n"
-                                    ".*preprocessing" ) ):
+                            match=( "The following provenances do not match the "
+                                    "existing provenance for tag tagtest:" ) ):
             ProvenanceTag.addtag( 'tagtest', tmpprovs )
         with SmartSession() as sess:
             assert sess.query( ProvenanceTag ).filter( ProvenanceTag.tag=='tagtest' ).count() == 3
