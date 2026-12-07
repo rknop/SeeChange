@@ -16,7 +16,8 @@ seechange.Image = class extends( rkWebUtil.listener )
                                'oversample': 3,
                                'show_detections': false,
                                'detections_box_size': 10,
-                               'detections_box_color': '#008000'
+                               'detections_box_color': '#00c000',
+                               'detections_box_stroke_width': '0.25vb'
                              };
         rkWebUtil.paramParser( default_params, params, this );
 
@@ -84,7 +85,7 @@ seechange.Image = class extends( rkWebUtil.listener )
             let showsans = (data) => {
                 if ( self.detections_shown != 'sans' ) {
                     rkWebUtil.wipeDiv( self.detections_wrapper );
-                    self.detections_warpper.appendChild( self.detectionsdiv_sans );
+                    self.detections_wrapper.appendChild( self.detectionsdiv_sans );
                     self.detections_shown = 'sans';
                 }
             };
@@ -136,12 +137,7 @@ seechange.Image = class extends( rkWebUtil.listener )
         this.imview_div = rkWebUtil.elemaker( "div", hbox, { "classes": [ "vbox", "marginrightem",
                                                                           "grow1", "selfstretch" ] } );
 
-        this.info_div = rkWebUtil.elemaker( "div", hbox, { "classes": [ "grow0", "shrink0",
-                                                                        "marginleftem", "marginrightem" ] } );
-        // THIS IS TERRIBLE.
-        // But.  If the info div size changes when you flip between new/ref/sub, it's very annoying.
-        // So, going to hardcode a width, and just let the filename wrap.
-        this.info_div.style.width = "48ex";
+        this.info_div = rkWebUtil.elemaker( "div", hbox, { "classes": [ "image_info_div" ] } );
 
         this.thumbnails_div = rkWebUtil.elemaker( "div", hbox );
 
@@ -156,6 +152,7 @@ seechange.Image = class extends( rkWebUtil.listener )
                                             self.clicked_on_image( image, x, y ) },
                                         'show_image_selector': true,
                                         'show_copy_zoom_button': true,
+                                        'copy_zoom_checked_default': true,
                                         'image_change_callback': (image, group) => { self.load_info_view(image.name) },
                                   } );
             let ids = { 'sub': this.info._id, 'new': this.info.new_id, 'ref': this.info.warped_ref_id };
@@ -284,6 +281,7 @@ seechange.Image = class extends( rkWebUtil.listener )
         if ( ! this.imview.regionsets.has( this.filename + "-detections" ) ) {
             this.imview.current_group.add_regionset( { 'name': this.filename + "-detections",
                                                        'stroke': this.detections_box_color,
+                                                       'stroke-width': this.detections_box_stroke_width,
                                                        'size': this.detections_box_size,
                                                        'x': data.cutouts.x,
                                                        'y': data.cutouts.y } );

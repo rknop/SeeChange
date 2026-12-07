@@ -230,6 +230,7 @@ div.shrink1 { flex-shrink: 1; }
 .width100p { width: 100%; }
 .height100p { height: 100%; }
 .maxheight20em { max-height: 20em }
+.scrollx { overflow-x: scroll }
 .scrolly { overflow-y: scroll }
 
 .content-box { box-sizing: content-box; }
@@ -339,6 +340,15 @@ canvas.clipcanvas { margin: 0;
                     z-index: 1;
                     image-rendering: pixelated
                   }
+
+div.image_info_div { flex-grow: 0;
+                     flex-shrink: 0;
+                     margin-left: 1em;
+                     margin-right: 1em;
+                     width: 24em;
+                     overflow-x: scroll;
+                     overflow-y: scroll;
+                   }
 
 /**********************************************************************/
 /* SVGPlot                                                            */

@@ -73,13 +73,14 @@ flat_bias_builder:
     ok_if_num_files_per_section_mismatch: false
     find_provenance_tag: justov_20261109a
     searchtype: Bias
-    timewindow: 2.
+    timewindow: 1.
     # ...would like to make this 7, but currently only have 3 bias
     # frames in Nov 2026
     nmin: 3
     # nmin: 7
     nmax: 21
     savetype: ComBias
+    provtag: zero20261109
 
 pipeline:
   through_step: photocal
@@ -154,29 +155,33 @@ photocal:
 
 referencing:
   maker:
-    name: null
+    name: validm1day_20261203
     ignore_config_use_config_from_refset: false
     refset_must_already_exist: false
-    description: "FILL THIS IN"
+    description: "Refs up to one day before, seeing up to 4.0"
+    start_time: null
+    end_time: null
+    fiducial_start_delta_days: null
+    fiducial_end_delta_days: -1
     validity_start: null
     validity_end: null
-    delta_days_validity_start: 8
+    delta_days_validity_start: 1
     delta_days_validity_end: null
-    zp_prov_id: UNKNOWN
-    start_time: 2026-04-01T00:00 # FIX THIS
-    end_time: 2026-05-16T00:00 # FIX THIS
+    zp_prov_id: MWZEN3QEIETWT5J4CEPV
+    start_time: null
+    end_time: null
     instrument: LS4Cam
     max_seeing_by_filter:
-      g: 3.0
-      i: 2.6
-      z: 2.6
+      g: 4.0
+      i: 4.0
+      z: 4.0
     min_exp_time: 30
     min_number: 3
     center_min_number: 5
     max_number: 30
     corner_distance: 0.8
-    overlap_fraction: 0.9
-    coadd_overlap_fraction: 0.1
+    overlap_fraction: 0.85
+    coadd_overlap_fraction: 0.25
     save_new_refs: true
   coaddition:
     coaddition:
@@ -197,7 +202,7 @@ coaddition:
     noise_estimator: sep
 
 subtraction:
-  refset: null
+  refset: validm1day_20261203
   method: zogy
   # method: hotpants
   alignment:

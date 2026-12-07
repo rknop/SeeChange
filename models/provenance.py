@@ -81,7 +81,7 @@ class CodeVersion(Base, UUIDMixin):
         'fakeinjection' : (0,2,0),
 
         # Other processes of associated pipelines
-        'referencing' : (0,9,0),
+        'referencing' : (0,10,0),
         'coaddition' : (0,9,0),
         'positioning': (0,2,0),
         'flat_bias_builder': (0,5,0),

@@ -13,7 +13,6 @@ import datetime
 import pathlib
 import logging
 import base64
-import uuid
 import textwrap
 import itertools
 
@@ -129,36 +128,27 @@ class CloneProvTag( BaseView ):
     _any_group_required = [ 'root', 'admin' ]
 
     def do_the_things( self, existingtag, newtag, clobber=0 ):
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
+        if existingtag == newtag:
+            return f"{existingtag} and {newtag} are the same thing, not cloning any provenance tag", 422
+
+        with PGDB() as pgdb:
             if clobber:
-                q = "DELETE FROM provenance_tags WHERE tag=%(tag)s"
-                # app.logger.debug( f"CloneProvTag running {cursor.mogrify(q,{'tag':newtag})}" )
-                cursor.execute( q, { 'tag': newtag } )
+                pgdb.execute( sql.SQL( "DELETE FROM provenance_tags WHERE tag={tag}" ).format( tag=newtag ) )
             else:
-                q = "SELECT COUNT(*) FROM provenance_tags WHERE tag=%(tag)s"
-                # app.logger.debug( f"CloneProvTag running {cursor.mogrify(q,{'tag':newtag})}" )
-                cursor.execute( q, { 'tag': newtag } )
-                n = cursor.fetchone()[0]
-                if n != 0:
+                rows = pgdb.execute( sql.SQL( "SELECT COUNT(*) FROM provenance_tags "
+                                              "WHERE tag={tag}" ).format( tag=newtag ) )
+                if rows[0][0] != 0:
                     return f"Tag {newtag} already exists and clobber was False", 500
 
-            # I could probably do this with a single SQL command if I were
-            #   clever enough, except that I'd need to have a server default
-            #   on provenance_tags for generating the primary key uuid, and
-            #   right now we don't have that.
-            q = "SELECT provenance_id FROM provenance_tags WHERE tag=%(tag)s"
-            # app.logger.debug( f"ConeProvTag running {cursor.mogrify(q,{'tag':existingtag})}" )
-            cursor.execute( q, { 'tag': existingtag } )
-            rows = cursor.fetchall()
-            for row in rows:
-                q = "INSERT INTO provenance_tags(_id,tag,provenance_id) VALUES(%(id)s,%(tag)s,%(provid)s)"
-                subdict = { 'id': uuid.uuid4(), 'tag': newtag, 'provid': row[0] }
-                # app.logger.debug( f"CloneProvTag running {cursor.mogrify(q,subdict)}" )
-                cursor.execute( q, subdict )
-            # app.logger.debug( "CloneProvTag comitting" )
-            conn.commit()
-
+            pgdb.execute( sql.SQL( textwrap.dedent(
+                """\
+                INSERT INTO provenance_tags(tag, provenance_id)
+                ( SELECT {newtag}, provenance_id
+                  FROM provenance_tags
+                  WHERE tag={existingtag} )
+                """
+            ) ).format( newtag=newtag, existingtag=existingtag ) )
+            pgdb.commit()
             return { 'status': 'ok' }
 
 

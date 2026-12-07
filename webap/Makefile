@@ -6,7 +6,8 @@ toinstall = seechange_webap.py baseview.py conductor.py ltcv.py updater.py rkaut
 	static/provenancetags.js static/exposuresearch.js static/exposurelist.js static/exposure.js \
         static/imagelist.js static/image.js static/ltcv.js static/diaforcedphot.js \
         static/conductor.js \
-	static/rkwebutil.js static/svgplot.js static/imview.js static/rkauth.js static/resetpasswd_start.js \
+	static/rkwebutil.js static/rfdc.js static/svgplot.js static/imview.js \
+	static/rkauth.js static/resetpasswd_start.js \
 	static/favicon.ico \
 	templates/base.html templates/ltcv.html templates/seechange_webap.html
 
@@ -28,6 +29,9 @@ static/svgplot.js: ../extern/rkwebutil/rkwebutil/static/svgplot.js
 
 static/imview.js: ../extern/rkwebutil/rkwebutil/static/imview.js
 	ln -s ../../extern/rkwebutil/rkwebutil/static/imview.js static/imview.js
+
+static/rfdc.js: ../extern/rkwebutil/rkwebutil/static/rfdc.js
+	ln -s ../../extern/rkwebutil/rkwebutil/static/rfdc.js static/rfdc.js
 
 static/rkauth.js: ../extern/rkwebutil/rkwebutil/static/rkauth.js
 	ln -s ../../extern/rkwebutil/rkwebutil/static/rkauth.js static/rkauth.js

@@ -267,8 +267,8 @@ class LS4Cam(Instrument):
         'NW_H': (-0.6346 ,  0.8488),
         'SE_A': (-1.2763 , -1.5541),
         'SE_B': (-1.9214 , -1.5489),
-        'SE_C': (-2.5664 , -1.5393),  # Bad chip, couldn't measure, values from neighbors
-        'SE_D': (-3.1834 , -1.5393),
+        'SE_C': (-2.5664 , -1.5393),
+        'SE_D': (-3.1834 , -1.5393),  # Bad chip, couldn't measure, values from neighbors
         'SE_E': (-1.2704 , -0.3524),
         'SE_F': (-1.9085 , -0.3472),
         'SE_G': (-2.5464 , -0.3387),

@@ -9,6 +9,7 @@ seechange.ProvenanceTags = class
     {
         this.context = context;
         this.div = rkWebUtil.elemaker( "div", null, { 'id': 'provenancetagsdiv' } );
+        this.curprovtag = null;
     }
 
 
@@ -46,10 +47,21 @@ seechange.ProvenanceTags = class
     actually_show_provtag( data )
     {
         let self = this;
-        let table, tr, td, span, ttspan, a;
+        let table, tr, td, span, ttspan, a, p;
 
         rkWebUtil.wipeDiv( this.provtagdiv );
         rkWebUtil.elemaker( "h3", this.provtagdiv, { "text": "Provenance Tag " + data.tag } );
+        this.curprovtag = data.tag;
+
+        if ( this.context.auth.usergroups.includes( 'admin' ) || this.context.auth.usergroups.includes( 'root' ) ) {
+            p = rkWebUtil.elemaker( "p", this.provtagdiv );
+            rkWebUtil.button( p, "Make", (e) => { self.change_default_provtag(); } );
+            rkWebUtil.text( p, " this provenance tag " );
+            this.provtag_alias_select = rkWebUtil.select( p, [ 'default', 'current', 'default_diaforcedphot' ] );
+            rkWebUtil.text( p, "   " );
+            this.provtag_alias_info = rkWebUtil.elemaker( "span", p );
+        }
+
         table = rkWebUtil.elemaker( "table", this.provtagdiv, { "id": "provenancetagprovenancetable" } );
         tr = rkWebUtil.elemaker( "tr", table );
         for ( let col of [ "process", "code ver.", "id" ] )
@@ -119,6 +131,25 @@ seechange.ProvenanceTags = class
             }
         }
     };
+
+    change_default_provtag()
+    {
+        if ( this.curprovtag == null ) return;
+
+        let self = this;
+        let target = this.provtag_alias_select.value;
+        this.context.connector.httpPromise2( "/cloneprovtag/" + this.curprovtag + "/" + target + "/1", null,
+            (v) => {
+                rkWebUtil.wipeDiv( self.provtag_alias_info );
+                self.provtag_alias_info.className = "good";
+                rkWebUtil.text( self.provtag_alias_info, this.curprovtag + " set to " + target );
+            },
+            (e) => {
+                rkWebUtil.wipeDiv( self.provtag_alias_info );
+                self.provtag_alias_info.className = "bad";
+                rkWebUtil.text( self.provtag_alias_info, "Error: " + e.text );
+            } );
+    }
 
 }
 

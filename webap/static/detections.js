@@ -14,7 +14,7 @@ seechange.Detections = class
         this.context = context;
         this.data = data;
 
-        this.div = rkWebUtil.elemaker( "div", null );
+        this.div = rkWebUtil.elemaker( "div", null, { "classes": [ "vbox", "grow1", "height100p", "scrolly" ] } );
 
         table = rkWebUtil.elemaker( "table", this.div, { 'id': 'exposurecutoutstable' } );
         tr = rkWebUtil.elemaker( "tr", table );
