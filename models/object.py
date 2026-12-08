@@ -6,6 +6,7 @@ import functools
 import textwrap
 
 import numpy as np
+import pandas
 
 import psycopg
 from psycopg import sql
@@ -17,6 +18,7 @@ from astropy.coordinates import SkyCoord
 import astropy.units
 
 from models.base import Base, PGDB, SeeChangeBase, PsycopgConnection, UUIDMixin, SpatiallyIndexed
+import models.object
 from models.provenance import Provenance
 from models.image import Image
 from models.zero_point import ZeroPoint
@@ -25,7 +27,7 @@ from models.deepscore import DeepScore, DeepScoreSet
 from pipeline.catalog_tools import download_gaia_dr3
 from util.config import Config
 from util.logger import SCLogger
-from util.util import parse_dateobs, retry_with_sleep
+from util.util import parse_dateobs, retry_with_sleep, asUUID, listify
 
 object_name_max_used = sa.Table(
     'object_name_max_used',
@@ -99,9 +101,298 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
         return downstreams
 
 
+    def get_measurements( self, *args, **kwargs ):
+        return self.get_measurements_for_object( self.id, *args, **kwargs )
+
+
+    @classmethod
+    def get_measurements_for_object( cls, obj, measprov, deepprov=None, filters=None,
+                                     include_apertures=False, include_raw=False,
+                                     include_im_ids=False, include_meas_ids=False,
+                                     return_format="listofdicts", pgdb=None ):
+        """Return all measurements in a given provenance for a given object.
+
+        Parameters
+        ----------
+          obj : Object, uuid, or str
+            An Object object, the id of an object, or the name of an object
+
+          measprov : Provenance or str
+            The Measurements provenance (or id).
+
+          deepprov : Provenance or str or None
+            If not one, the DeepScore provenance (or id).  If this is
+            not None, then there will an additional column "rb" that has
+            the DeepScore.score field, unless return_format is
+            "data_objects", in which case there's an additional element
+            in each list that is a DeepScore object.
+
+          filters : str or list of str, default None
+            If not None, only include data from these filters.  By
+            default, all dia forced phot for this object will be returned.
+
+          include_apertures : bool, default False
+            Normally, just returns psf photometry.  If True, also return
+            aperture photometry; see Returns below.  Ignored if
+            return_format is "data_objects".
+
+          include_raw : bool, default False
+            Normally, just returns photometry in units of nJy (so all
+            zeropoints will have been applied).  If this is True, then
+            there are additional columns with the raw photometry in
+            counts.  Ignored if return_format is "data_objects".
+
+          include_im_ids : bool, default False
+            If True, there will be four additional columns newid, refid,
+            subid, warpedrefid that have the ids of the image, warped
+            reference, and difference image, where that last one is the
+            the forced photometry point was performed on.  Ignored if
+            return_format is "data_objects"
+
+          include_meas_ids : bool, default False
+            If True, there will be an additional column measurements_id
+            giving the UUIDs of the Measurements objects that go with
+            the lightcurve points.
+
+          return_format : str, default listofdicts
+            One of listofdicts, dictoflists, dataframe, or data_objects.
+            See Returns below.
+
+          pgdb : PGDB, psycopg.Connection, or psycopg.Curosr, default None
+            Database connection.  If not given, a new connection will be
+            opened and closed.
+
+        Returns
+        -------
+          If return_format is "data_objects", then a dictionary.  Each
+          value in the dictionary is a list, all with the same length.
+             measurements : list of Measurements [the measurements]
+             subim        : list of Image [the subtraction image]
+             image        : list of Image [the science image]
+             zp           : ZeroPoint [the zp of the science image, for use with Measurements]
+             warpedrefim  : Image or None [the warped ref image, if available]
+             refzp        :ZeroPoint [the zp of the reference image]
+             [ deepscore  : DeepScore [the deepscore, included if deepprov is not None] ]
+
+          Otherwise:
+
+            If return_format is listofdicts, then a list.  Each element
+            of the list is a dictionary with keys as described below in
+            "columns".
+
+            If return_format is dictoflists, then a dictionary.  Each
+            key is one of the columns described below, and each value is
+            a list.  All lists will have the same length (the number of
+            points in the lightcurve).
+
+            If return_format is dataframe, then a pandas dataframe.  The
+            columns will be as described below.
+
+            Columns
+            -------
+              mjd : float, mjd of science image
+              filter : str, filter of science image
+              flux_psf : flux from psf photometry in nJy (zerpoint 31.4)
+              flux_psf_err : uncertainty on flux_psf
+              x : float, position on difference image where source was found [ CHECK THIS ]
+              y : float, position on difference image where source was found [ CHECK THIS ]
+              ra : float [ HOW DETERMINED? ]
+              dec : float [ HOW DETERMINED? ]
+              gfit_x : float, position of Gaussian fit over source on difference image
+              gfit_y : float, position of Gaussian fit over source on difference image
+              major_width : float
+              minor_width : float
+              position_angle : float
+              psf_fit_flags : TODO
+              nbadpix : int
+              negfrac: float
+              netfluxfrac: TODO
+              is_bad : bool, if True then didn't pass the "bad" level of analytic cuts
+              zp : float, zp of science and sub image
+
+            additional if deepprov is not None:
+              rb : float between 0 and 1 deepscore (0=bad, 1=good, nominally)
+
+            additional if include_apertures is True:
+              flux_aper_0 : float, aperture-corrected flux in the first aperture radius in in (something).aper_cor_radii
+              flux_aper_0_err : float, uncertainty on flux_aper_0
+              flux_aper_n : float, aperture-corrected flux in the last aperture radius in (something).aper_cor_radii
+              flux_aper_n_err : float, uncertainty on flux_aper_n
+
+            additional if include_raw is True:
+              flux_psf_raw : float, flux_psf in ADU on the difference image (goes with zp)
+              flux_psf_raw_err : float, uncertainty in flux_psf_raw
+
+            additional if include_raw and include_apertures are both True:
+              aper_cor_radii : list of float, aperture radii in pixels
+              aper_cors : list of aperture corrections (in... I think... magnitudes)
+              flux_apertures_raw : list of float, non-aperture-corrected aperture fluxes in ADU
+              flux_apertures_raw_err : list of float, uncertainties on flux_apertures_raw
+
+            additional if include_meas_ids is True:
+              measurements_id : UUID, id of the Measurements
+
+            additional if include_im_ids:
+              newid : UUID, id of the science image
+              newzpid : UUID, id of the zero point entry for newid
+              refid : UUID, id of the unwarped ref image
+              refzpid : UUID, id of the zero point for refid
+              subid : UUID, id of the difference image
+              warpedrefid : UUID or None, id of the warped ref image if available
+
+
+        """
+
+        if return_format not in ( "dictoflists", "listofdicts", "dataframe", "data_objects" ):
+            raise ValueError( f"Unknown return_format {return_format}; must be one of dictoflistsk, "
+                              f"listofdicts, dataframe, or data_objects" )
+
+        with PGDB( pgdb, dictcursor=False ) as pgdb:
+            measprov = Provenance.get( measprov, must_exist=True, pgdb=pgdb )
+            deepprov = None if deepprov is None else Provenance.get( deepprov, must_exist=True, pgdb=pgdb )
+
+            if not isinstance( obj, models.object.Object ):
+                try:
+                    obj = asUUID( obj )
+                    objobj = models.object.Object.get_by_id( obj, pgdb=pgdb )
+                except Exception:
+                    objobj = models.object.Object.get_by_field_value( 'name', obj )
+                    objobj = None if len(objobj) == 0 else objobj[0]
+                if objobj is None:
+                    raise RuntimeError( f"Failed to find object {obj}" )
+                obj = objobj
+
+            where = sql.SQL( "WHERE m.object_id={objid} AND ms.provenance_id={measprov}"
+                            ).format( objid=obj.id, measprov=measprov.id )
+            if deepprov is not None:
+                where += sql.SQL( "\n  AND ds.provenance_id={depprov}" ).format( deepprov=deepprov.id )
+            if filters is not None:
+                filters = listify( filters )
+                if len(filters) == 1:
+                    where += sql.SQL( "\n  AND i.filter={filt}" ).format( filt=filters[0] )
+                else:
+                    where += sql.SQL( "\n  AND i.filter=ANY(ARRAY[{filters}])"
+                                     ).format( filts=sql.SQL(",").join(filters) )
+
+
+            if return_format == 'data_objects':
+                fields = sql.SQL( "to_jsonb(si) AS subim,\n"
+                                  "       to_jsonb(ni) AS im\n,"
+                                  "       to_jsonb(m) AS meas,\n"
+                                  "       to_jsonb(nz) AS zp,\n"
+                                  "       to_jsonb(rz) AS refzp,\n"
+                                  "       CASE WHEN wri._id IS NULL THEN NULL ELSE to_jsonb(wri) END AS warprefim"
+                                 )
+                if deepprov is not None:
+                    fields += sql.SQL( ",\n       m to_jsonb(d) AS deepscore" )
+            else:
+                fields = sql.SQL( "si.mjd, s.filter, nz.zp, m.x, m.y" )
+                fields += sql.SQL( ",\n" ) + sql.SQL( textwrap.indent( textwrap.dedent(
+                    """\
+                    m.gfit_x, m.gfit_y, m.major_width, m.minor_width,
+                    m.position_angle, m.psf_fit_flags, m.nbadix, m.negfrac, m.negfluxfrac,
+                    m.is_bad, m.ra, m.dec,
+                    m.flux_psf * 10^((31.4-nz.zp)/2.5) AS flux_psf
+                    m.flux_psf_err * 10^((31.4-nz.zp)/2.5) AS flux_psf_err"""
+                ) ), '       ' )
+                if include_raw:
+                    fields += sql.SQL(",\n       p.flux_psf AS flux_psf_raw, p.flux_psf_err AS flux_psf_raw_err" )
+                if include_apertures:
+                    fields += sql.SQL( ",\n" ) + sql.SQL( textwrap.indent( textwrap.dedent(
+                        """
+                        p.flux_apertures[1] * 10^((31.4-zs.zp-nz.aper_cors[1])/2.5 AS flux_aper_0,
+                        p.flux_apertures_err[1] * 10^((31.4-nz.zp-nz.aper_cors[1])/2.5 AS flux_aper_0_err,
+                        p.flux_apertures[array_upper(p.flux_apertures,1)] *
+                          10^((31.4-nz.zp-nz.aper_cors[array_upper(nz.aper_cors,1)]/2.5) AS flux_aper_n,
+                        p.flux_apertures_err[array_upper(p.flux_apertures_err,1)] *
+                          10^((31.4-nz.zp-nz.aper_cors[array_upper(nz.aper_cors,1)]/2.5) AS flux_aper_n_err"""
+                    ) ), '      ' )
+                    if include_raw:
+                        fields += sql.SQL( ",\n       z.aper_cor_radii, z.aper_cors,\n"
+                                           "       p.flux_apertures AS flux_apertures_raw, "
+                                           "p.flux_apertures_err AS flux_apertures_raw_err\n" )
+
+                if include_im_ids:
+                    fields += sql.SQL( ",\n       ni._id AS newid, nz._id AS newzpid, ri._id AS refid, "
+                                       "rz._id AS refzpid, si._id AS subid, wri._id AS warpedrefid\n" )
+
+                if include_meas_ids:
+                    fields += sql.SQL( ",\n       m._id AS measurements_id" )
+
+
+                if deepprov is not None:
+                    fields += sql.SQL( ",\n       d.score AS rb" )
+
+            q = sql.SQL( textwrap.dedent(
+                """\
+                SELECT {fields}
+                FROM measurements m
+                INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id
+                INNER JOIN cutouts c ON ms.cutouts_id=c._id
+                INNER JOIN source_lists dets ON c.sources_id=dets._id
+                INNER JOIN images si ON dets.image_id=si._id
+                INNER JOIN image_subtraction_components isc ON isc.image_id=si._id
+                INNER JOIN zero_points nz ON isc.new_zp_id=nz._id
+                INNER JOIN world_coordinates nw ON nz.wcs_id=nw._id
+                INNER JOIN source_lists ns ON nw.sources_id=ns._id
+                INNER JOIN images ni ON ns.image_id=ni._id
+                INNER JOIN refs r ON isc.ref_id=r._id
+                INNER JOIN zero_points rz ON r.zp_id=rz._id
+                INNER JOIN world_coordinates rw ON rz.wcs_id=rw._id
+                INNER JOIN source_lists rs ON rw.sources_id=rs._id
+                INNER JOIN images ri ON rs.image_id=ri._id
+                """ ) ).format( fields=fields )
+            if deepprov is not None:
+                q += sql.SQL( textwrap.dedent(
+                    """\
+                    INNER JOIN deepscore_sets ds ON ds.measurementset_id=ms._id
+                    INNER JOIN deepscores d ON d.deepscoreset_id=ds._id
+                                           AND d.index-in_sources=m.index_in_sources
+                    """ ) )
+                where += sql.SQL( "\n  AND ds.provenance_id={depprov}" ).format( deepprov=deepprov.id )
+            q += sql.SQL( textwrap.dedent(
+                """\
+                LEFT JOIN source_lists wrs ON isc.warped_ref_sources_id=wrs._id
+                LEFT JOIN images wri ON wrs.image_id=wri._id
+                {where}
+                ORDER BY ni.mjd, ni.filter
+                """
+            ) ).format( where=where )
+
+            rows, cols = pgdb.execute( q, echo=True, explain=True )
+            coldex = { c: i for i, c in enumerate(cols) }
+
+            if return_format == 'data_objects':
+                rval = {
+                    'measurements': [ Measurements.create( **(row[coldex['meas']]) ) for row in rows ],
+                    'subim': [ Image.create( **(row[coldex['subim']]) ) for row in rows ],
+                    'image': [ Image.create( **(row[coldex['im']]) ) for row in rows ],
+                    'zp': [ ZeroPoint.create( **(row[coldex['zp']]) ) for row in rows ],
+                    'warpedrefim': [ None if row[coldex['warprefim']] is None
+                                     else Image.create( **(row[coldex['warprefim']]) )
+                                     for row in rows ],
+                    'refzp': [ ZeroPoint.create( **(row[coldex['refzp']]) ) for row in rows ],
+                }
+                if deepprov is not None:
+                    rval['deepscore'] == [ DeepScore.create( **(row[coldex['deepscore']]) ) for row in rows ]
+
+            elif return_format == 'dictoflists':
+                rval = { c: [ r[i] for r in rows ] for i, c in enumerate(cols) }
+
+            elif return_format == 'listofdicts':
+                rval = [ { c: r[i] for i, c in enumerate(cols) } for r in rows ]
+
+            else:
+                rval = pandas.DataFrame( rows, columns=cols )
+
+            return rval
+
+
     def get_measurements_et_al( self, measurement_prov_id, deepscore_prov_id=None, omit_measurements=[],
                                 mjd_min=None, mjd_max=None, min_deepscore=None, pgdb=None, session=None ):
-        """Return lists of sundry objects for this Object.
+        """Return lists of sundry things for this Object.
+
+        DEPRECATED : use get_measurements_for_object
 
         Parameters
         ----------

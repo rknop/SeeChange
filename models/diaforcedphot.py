@@ -270,7 +270,7 @@ class DiaForcedPhot( Base, UUIDMixin, HasBitFlagBadness ):
                                    include_im_ids=False, include_pos=False, include_phot_ids=False,
                                    diaforcedphotobjs=False, return_format="listofdicts", return_obj=False,
                                    pgdb=None ):
-        """Return all dia forced photometry for a given object in a given provenance.
+        """Return all dia forced photometry in a given provenance for a given object.
 
         Parmaeters
         ----------

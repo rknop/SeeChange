@@ -91,12 +91,14 @@ def pytest_configure(config):
         # If pudb isn't installed, don't die
         pass
 
+
 # Work around the fact that pytest uses pdb in a way that breaks with pudb.
 # Have to run with:
 #   TERM=xterm-256color PYTHONBREAKPOINT=pudb.set_trace python -m pytest --capture=no --pdb --pdbcls=conftest:get_pudb
 def get_pudb(**kwargs):
     import pudb
     return pudb._get_debugger( **kwargs )
+
 
 # this fixture should be the first thing loaded by the test suite
 # (session is the pytest session, not an SQLAlchemy session)

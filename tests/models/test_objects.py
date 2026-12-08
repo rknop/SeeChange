@@ -319,6 +319,38 @@ def test_associate_measurements( sim_lightcurve_complete_dses_module,
             assert len( meases.intersection( objsourceids ) ) == 0
 
 
+def test_get_measurements_for_object( sim_lightcurve_complete_dses_module,
+                                      sim_lightcurve_persistent_sources,
+                                      sim_lightcurve_image_parameters ):
+    _ref, _refds, newdsen, _pips = sim_lightcurve_complete_dses_module
+    measprovid = newdsen[0].measurement_set.provenance_id
+    deepprovid = newdsen[0].deepscore_set.provenance_id
+
+    # Get the object of the 3rd injected persistent source
+    objobj = Object.at_ra_dec( sim_lightcurve_persistent_sources[2]['ra'],
+                               sim_lightcurve_persistent_sources[2]['dec'],
+                               1.0 )[0]
+    assert objobj.ra == pytest.approx( sim_lightcurve_persistent_sources[2]['ra'], abs=1./3600. )
+    assert objobj.dec == pytest.approx( sim_lightcurve_persistent_sources[2]['dec'], abs=1./3600. )
+
+    # Get all measurements for the object; there should be 6, ordered by mjd:
+
+    expected_mjd = np.array(  [  60030.,   60032.,    60037.,    60040.,    60045.,    60055. ] )
+    expected_flux = np.array( [1812.000, 1771.457,  1945.257,  2401.779,  2766.181,  2965.043 ] )
+    expected_rb = np.array(   [ 0.584    , 0.564    , 0.530    , 0.604    , 0.590    , 0.602 ] )
+
+    # Gonna == floats here because I am foolish
+    expected_ds = [ [ newds for newds in newdsen if newds.image.mjd == mjd ][0] for mjd in expected_mjd ]
+
+    # Return objects, no deepprov
+
+    mess = Object.get_measurements_for_object( objobj.id, measprovid, return_format='data_objects' )
+    assert len(mess) == len( expected_mjd )
+    assert set( mess.keys() ) == { 'measurements', 'subim', 'image', 'zp', 'warpedrefim', 'refzp' }
+    assert all( len(v) == len( expected_mjd ) for v in mess.values() )
+    pass
+
+
 # This also has a quick test of Object.at_ra_dec
 # Interestingly, the function we're testing will have been called
 #   in all the fixtures because it's used to generate alerts,
