@@ -520,7 +520,7 @@ seechange.Conductor = class
 
         rkWebUtil.wipeDiv( this.knownexpdiv );
 
-        p = rkWebUtil.elemaker( "p", this.knownexpdiv, { "classes": [ "vbox", "grow1" ] } );
+        p = rkWebUtil.elemaker( "div", this.knownexpdiv );
 
         // Uncomment this (...or move it somewhere) when it's actually properly implemented
         // if ( this.hide_exposure_details_checkbox == null ) {

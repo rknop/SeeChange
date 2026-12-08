@@ -32,6 +32,7 @@ from util.util import asUUID, listify
 from models.provenance import Provenance
 from models.enums_and_bitflags import ImageTypeConverter
 from models.base import PsycopgConnection, PGDB, FileOnDiskMixin
+from models.object import Object
 from models.image import Image
 from models.deepscore import DeepScoreSet
 from models.fakeset import FakeSet, FakeAnalysis
@@ -1263,6 +1264,16 @@ class FakeAnalysisData( BaseView ):
 
 # ======================================================================
 
+class ObjectSearch( BaseView ):
+    def do_the_things( self ):
+        if not flask.request_is_json:
+            raise RuntimeError( "Need to pass json POST data to ObjectSearch" )
+        inparams = flask.request.json
+        return Object.find_objects( **inparams )
+
+
+# ======================================================================
+
 class DiaForcedPhotForObj( BaseView ):
     def do_the_things( self, objid, provtag ):
         with PGDB() as pgdb:
@@ -1417,6 +1428,7 @@ urls = {
       "<int:limit>/<int:offset>" ): PngCutoutsForSubImage,
     "/fakeanalysisdata/<expid>/<provtag>": FakeAnalysisData,
     "/fakeanalysisdata/<expid>/<provtag>/<sectionid>": FakeAnalysisData,
+    "/objectsearch": ObjectSearch,
     "/diaforcedphotforobj/<objid>/<provtag>": DiaForcedPhotForObj,
     "/diaforcedphotclips/<photid>": DiaForcedPhotClips,
     "/diaforcedphotclips/<photid>/<int:clipsize>": DiaForcedPhotClips,
