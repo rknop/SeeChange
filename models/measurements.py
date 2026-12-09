@@ -561,7 +561,7 @@ class Measurements(Base, UUIDMixin, SpatiallyIndexed, HasBitFlagBadness):
 
         super().__setattr__(key, value)
 
-    def get_data_from_cutouts( self, cutouts=None, detections=None, session=None ):
+    def get_data_from_cutouts( self, cutouts=None, detections=None, pgdb=None ):
         """Populates this object with the cutout data arrays used in
         calculations. This allows us to use, for example, self.sub_data
         without having to look constantly back into the related Cutouts.
@@ -582,32 +582,48 @@ class Measurements(Base, UUIDMixin, SpatiallyIndexed, HasBitFlagBadness):
             this for efficiency, or if the cutouts or detections aren't
             already in the database.
 
+        pgdb: PGDB, psycopg Connection, or psycopg Cursor (or, I suppose sqlalchemy Session, yuck), default None
+            Database connection.  If None, will open and close a new one.
+
         """
         if ( cutouts is None ) or ( detections is None ):
-            with SmartSession( session ) as sess:
+            with PGDB( pgdb, dictcursor=True ) as pgdb:
                 if cutouts is None:
-                    cutouts = ( sess.query( Cutouts )
-                                .join( MeasurementSet, MeasurementSet.cutouts_id==Cutouts._id )
-                                .filter( MeasurementSet._id==self.measurementset_id )
-                               ).first()
-                    if cutouts is None:
-                        raise RuntimeError( "Can't find cutouts associated with Measurements, "
-                                            "can't load cutouts data." )
+                    rows = pgdb.execute( sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT c.* FROM cutouts c
+                        INNER JOIN measurement_sets ms ON ms.cutouts_id=c._id
+                        WHERE ms._id={msid}
+                        """
+                    ) ).format( msid=self.measurementset_id ) )
+                    if len(rows) == 0:
+                        raise RuntimeError( f"Can't find cutouts associated with measurements, "
+                                            f"can't find cutouts for measurement set {self.measurementsert_id}" )
+                    elif len(rows) > 1:
+                        raise RuntimeError( f"Database corruption: found multiple cutouts for measurement set "
+                                            f"{self.measurementset_id}.  This should never happen." )
+                    else:
+                        cutouts = Cutouts.create( **(rows[0]) )
 
                 if detections is None:
-                    detections = SourceList.get_by_id( cutouts.sources_id )
+                    detections = SourceList.get_by_id( cutouts.sources_id, pgdb=pgdb )
                     if detections is None:
-                        raise RuntimeError( "Can't find detections associated with Measurements, "
+                        raise RuntimeError( "Can't find detections associated with measurement set, "
                                             "can't load cutouts data." )
+                if cutouts.sources_id != detections._id:
+                    raise ValueError( "cutouts.sources_id doesn't match detections._id" )
 
-        cutouts.load_all_co_data( sources=detections )
+        # From the load_all_co_data docstring:
+        #   Not necessary for accessing individual subdictionaries
+        #   however, because the Co_Dict class can lazy load those as
+        #   they are requested (eg. co_dict["source_index_0"]).
+        # cutouts.load_all_co_data( sources=detections )
 
         groupname = f'source_index_{self.index_in_sources}'
 
-        if not cutouts.co_dict.get(groupname):
+        co_data_dict = cutouts.co_dict.get( groupname )
+        if co_data_dict is None:
             raise ValueError(f"No subdict found for {groupname}")
-
-        co_data_dict = cutouts.co_dict[groupname] # get just the subdict with data for this
 
         for att in Cutouts.get_data_array_attributes():
             setattr( self, f"_{att}", co_data_dict.get(att) )

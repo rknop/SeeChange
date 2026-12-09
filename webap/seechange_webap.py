@@ -34,6 +34,7 @@ from models.enums_and_bitflags import ImageTypeConverter
 from models.base import PsycopgConnection, PGDB, FileOnDiskMixin
 from models.object import Object
 from models.image import Image
+from models.measurements import Measurements
 from models.deepscore import DeepScoreSet
 from models.fakeset import FakeSet, FakeAnalysis
 from models.diaforcedphot import DiaForcedPhot
@@ -1274,6 +1275,63 @@ class ObjectSearch( BaseView ):
 
 # ======================================================================
 
+class CutoutsForMeasurements( BaseView ):
+    def do_the_things( self, measid ):
+        with PGDB( dictcursor=True ) as pgdb:
+            meas = Measurements.get_by_id( measid, pgdb=pgdb )
+            if meas is None:
+                raise ValueError( f"Unknown measurements {measid}" )
+            meas.get_data_from_cutouts( pgdb=pgdb )
+
+        clipsize = meas.sub_data.shape[0]
+        clipsq = clipsize * clipsize
+        barf = bytearray( 3 * 4 * clipsq + 4 )
+        barf[0] = clipsize % 256
+        barf[1] = clipsize // 256
+        barf[2] = barf[0]
+        barf[3] = barf[1]
+        barf[ 4 : 4 + 4 * clipsq ] = meas.new_data.astype( "<f4" ).data
+        barf[ 4 + 4 * clipsq : 4 + 8 * clipsq ] = meas.ref_data.astype( "<f4" ).data
+        barf[ 4 + 8 * clipsq : 4 + 12 * clipsq ] = meas.sub_data.astype( "<f4" ).data
+
+        return bytes( barf )
+
+    
+# ======================================================================
+
+class AllMeasurementsForObj( BaseView ):
+    def do_the_things( self, objid, provtag ):
+        with PGDB() as pgdb:
+            try:
+                _objid = asUUID( objid )
+            except Exception:
+                objobj = Object.get_by_field_value( "name", objid )
+                if len(objobj) == 0:
+                    return f"Can't find object with name {objid}", 422
+                objobj = objobj[0]
+            else:
+                objobj = Object.get_by_id( _objid, pgdb=pgdb )
+                if objobj is None:
+                    return f"Can't find object with id {objid}", 422
+
+            measprov = Provenance.get_for_tag( provtag, process='measuring', pgdb=pgdb )
+            if prov is None:
+                return f"Can't find provenance for tag {provtag} process measuring", 422
+            scoreprov = Provenance.get_for_tag( provtag, process='scoring', pgdb=pgdb )
+
+            rval = Object.get_measurements_for_object( objid, measprov, deepprov=scoreprov,
+                                                       include_apertures=True, include_im_ids=True,
+                                                       include_meas_id=True, return_format="listofdicts",
+                                                       pgdb=pgdb )
+        rval['objid'] = str(obj.id)
+        rval['objname'] = obj.name
+        rval['provtag'] = provtag
+
+        return rval
+
+
+# ======================================================================
+
 class DiaForcedPhotForObj( BaseView ):
     def do_the_things( self, objid, provtag ):
         with PGDB() as pgdb:
@@ -1299,10 +1357,12 @@ class DiaForcedPhotClips( BaseView ):
             clipsize += 1
         with PGDB() as pgdb:
             phot = DiaForcedPhot.get_by_id( photid, pgdb=pgdb )
+            if phot is None:
+                raise ValueError( f"Unknown diaforcedphot {photid}" )
             clips = phot.get_clips( clip_size=clipsize )
 
         clipsize = clips.shape[1]
-        barf = bytearray( 4 * clipsize * clipsize + 4 )
+        barf = bytearray( 3 * 4 * clipsize * clipsize + 4 )
         barf[0] = clipsize % 256
         barf[1] = clipsize // 256
         barf[2] = clipsize % 256
@@ -1429,6 +1489,8 @@ urls = {
     "/fakeanalysisdata/<expid>/<provtag>": FakeAnalysisData,
     "/fakeanalysisdata/<expid>/<provtag>/<sectionid>": FakeAnalysisData,
     "/objectsearch": ObjectSearch,
+    "/cutoutsformeasurements/<measid>": CutoutsForMeasurements,
+    "/allmeasurementsforobj/<objid>/<provtag>": AllMeasurementsForObj,
     "/diaforcedphotforobj/<objid>/<provtag>": DiaForcedPhotForObj,
     "/diaforcedphotclips/<photid>": DiaForcedPhotClips,
     "/diaforcedphotclips/<photid>/<int:clipsize>": DiaForcedPhotClips,

@@ -6,6 +6,7 @@ import "./provenancetags.js";
 import "./exposuresearch.js";
 import "./exposurelist.js";
 import "./exposure.js";
+import "./objectsearch.js";
 import "./diaforcedphot.js"
 import "./conductor.js";
 
@@ -113,6 +114,10 @@ seechange.Context = class
         this.exposuresearch.render();
         this.frontpagetabs.addTab( "exposuresearch", "Exposure/Image Search", this.exposuresearch.div );
 
+        this.objectsearch = new seechange.ObjectSearch( this );
+        this.objectsearch.render();
+        this.frontpagetabs.addTab( "objectsearch", "Object Search", this.objectsearch.div );
+        
         this.diaforcedphot = new seechange.DiaForcedPhotSearch( this );
         this.diaforcedphot.render();
         this.frontpagetabs.addTab( "diaforcedphot", "DIA Forced Photometry", this.diaforcedphot.div );
