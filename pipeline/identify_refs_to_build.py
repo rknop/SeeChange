@@ -218,13 +218,13 @@ class RefIdentifier:
             for i, mooch_target in mooch.items():
                 if ( ( mooch_target is not None ) and ( ( mooch_target in haverefs ) or
                                                         ( mooch_target in canbuildrefs ) ) ):
-                    somebodyelseswillbegood.add( res[0] )
+                    somebodyelseswillbegood.add( i )
                     if i in haverefs:
-                        haverefs.remove( res[0] )
+                        haverefs.remove( i )
                     if i in canbuildrefs:
-                        canbuildrefs.remove( res[0] )
+                        canbuildrefs.remove( i )
                     if i in nope:
-                        nope.remove( res[0] )
+                        nope.remove( i )
 
             SCLogger.info( "Grouping by exposure..." )
 
@@ -239,10 +239,10 @@ class RefIdentifier:
                                                    'other': [],
                                                    'canbuild': [],
                                                    'nope': [] }
-                    for which, collection in zip( ['haverefs', 'other', 'canbuild', 'nope'],
-                                                  [haverefs, somebodyelseswillbegood, canbuildrefs, nope] ):
-                        for i in collection:
-                            exposures[img.exposure_id][which].append( img )
+                for which, collection in zip( ['haverefs', 'other', 'canbuild', 'nope'],
+                                              [haverefs, somebodyelseswillbegood, canbuildrefs, nope] ):
+                    if i in collection:
+                        exposures[img.exposure_id][which].append( img )
 
             return exposures, self.refmaker, self.zpprovid
 

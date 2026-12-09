@@ -84,7 +84,7 @@ flat_bias_builder:
 
 pipeline:
   through_step: photocal
-  provenance_tag: proc20261109
+  provenance_tag: proc20261209a
 
 preprocessing:
   # TODO: this may change later!  We may have linearity, and we may have illumination

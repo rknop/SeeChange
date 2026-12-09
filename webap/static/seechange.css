@@ -42,7 +42,7 @@ body { color: var(--main-color);
        background: var(--background-color);
        display: flex;
        flex-direction: column;
-       width: 100%;
+       height: 100%;
        padding: 1ex;
        margin: 0;
        border: 0;
@@ -282,7 +282,8 @@ div.dispblock { display : block; }
                           cursor: pointer; }
 .tooltipsource { color: var(--link-color);
                  text-decoration: var(--link-decoration);
-                 cursor: pointer; }
+                 cursor: pointer;
+                 position: relative; }
 .tooltipsource .tooltiptext, .tooltipcolorlesssource .tooltiptext {
     display: none;
     background-color: var(--tooltip-background);
