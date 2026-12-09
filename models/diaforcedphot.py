@@ -270,7 +270,7 @@ class DiaForcedPhot( Base, UUIDMixin, HasBitFlagBadness ):
                                    include_im_ids=False, include_pos=False, include_phot_ids=False,
                                    diaforcedphotobjs=False, return_format="listofdicts", return_obj=False,
                                    pgdb=None ):
-        """Return all dia forced photometry for a given object in a given provenance.
+        """Return all dia forced photometry in a given provenance for a given object.
 
         Parmaeters
         ----------
@@ -381,7 +381,7 @@ class DiaForcedPhot( Base, UUIDMixin, HasBitFlagBadness ):
                 [ aper_cors               -- list, aperture corrections (magnitudes) ** ]
                 [ newid -- uuid, id of the new image, only present if include_im_ids is True ]
                 [ newzpid -- uuid, id of the zp of the new image, only present if include_im_ids is True ]
-                [ refid -- uuid, id of the warped ref image, only present if include_im_ids is True ]
+                [ warpedrefid -- uuid, id of the warped ref image, only present if include_im_ids is True ]
                 [ refzpid -- uuid, id of the zp of the ref image, only present if include_im_ids is True ]
                 [ subid -- uuid, id of the subtraction image, only present if include_im_ids is True ]
                 [ diaforcedphotid-- uuid, id of the diaforcedphot table row, only present if include_phot_ids is True ]
@@ -499,11 +499,11 @@ class DiaForcedPhot( Base, UUIDMixin, HasBitFlagBadness ):
                     photcols += sql.SQL( ",\n" ) + sql.SQL( textwrap.indent( textwrap.dedent(
                         """\
                         s.image_id AS newid, z._id AS newzpid,
-                        wrs.image_id AS refid, rz._id AS refzpid,
+                        wrs.image_id AS warpedrefid, rz._id AS refzpid,
                         i._id AS subid\
                         """
                     ), "    " ) )
-                    photmetacols += sql.SQL( ",\n  newid, newzpid, refid, refzpid, subid" )
+                    photmetacols += sql.SQL( ",\n  newid, newzpid, warpedrefid, refzpid, subid" )
 
             q = sql.SQL( textwrap.dedent(
                 """\

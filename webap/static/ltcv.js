@@ -3,6 +3,8 @@ import { rkAuth } from "./rkauth.js"
 import { rkWebUtil } from "./rkwebutil.js"
 import { SVGPlot } from "./svgplot.js"
 
+// This is diaforcedphot lightcurve
+
 seechange.LtcvView = class
 {
     constructor( parentdiv=null, initsnname=null, provtag=null )

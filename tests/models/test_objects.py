@@ -2,6 +2,7 @@ import pytest
 import uuid
 import time
 import types
+import numbers
 from multiprocessing import Process
 
 import numpy as np
@@ -319,6 +320,198 @@ def test_associate_measurements( sim_lightcurve_complete_dses_module,
             assert len( meases.intersection( objsourceids ) ) == 0
 
 
+# used by test_get_measurements_for_object
+def _compare_dictoflists_to_listofdicts( dictoflists, listofdicts ):
+    assert isinstance( dictoflists, dict )
+    assert isinstance( listofdicts, list )
+
+    if ( len(listofdicts) ) == 0:
+        assert all( v == [] for v in dictoflists.values() )
+        return
+
+    assert set( dictoflists.keys() ) == set( listofdicts[0].keys() )
+    assert all( set( row.keys() ) == set( listofdicts[0].keys() ) for row in listofdicts )
+    assert all( isinstance( v, list ) for v in dictoflists.values() )
+    assert all( len(v) == len(listofdicts) for v in dictoflists.values() )
+
+    isfloat = [ c for c in dictoflists.keys() if isinstance( dictoflists[c][0], numbers.Real ) ]
+    islist = [ c for c in dictoflists.keys() if isinstance( dictoflists[c][0], list ) ]
+    isneither = [ c for c in dictoflists.keys() if c not in isfloat and c not in islist ]
+
+    for col in isfloat:
+        assert all( dictoflists[col][i] == pytest.approx(listofdicts[i][col], rel=1e-5)
+                    for i in range(len(listofdicts)) )
+
+    for col in islist:
+        # ...assuming all lists are lists of floats
+        assert all( all( d == pytest.approx(ls, rel=1e-5) for d, ls in zip( dictoflists[col][i], listofdicts[i][col] )
+                        ) for i in range(len(listofdicts)) )
+
+    for col in isneither:
+        assert all( dictoflists[col][i] == listofdicts[i][col] for i in range(len(listofdicts)) )
+
+
+# used by test_get_measurements_for_object
+def _check_objmeas_dict( row, ds ):
+    assert row['mjd'] == pytest.approx( ds.image.mjd, abs=0.0001 )
+    assert row['filter'] == ds.image.filter
+    assert row['zp'] == pytest.approx( ds.zp.zp, abs=0.0001 )
+
+    meas = [ m for m in ds.measurements
+             if row['x'] == pytest.approx( m.x, abs=0.01 )
+             and row['y'] == pytest.approx( m.y, abs=0.01 ) ]
+    assert len(meas) == 1
+    meas = meas[0]
+
+    for col in ( 'gfit_x', 'gfit_y', 'major_width', 'minor_width', 'position_angle', 'negfrac', 'negfluxfrac' ):
+        assert getattr( meas, col ) == pytest.approx( row[col], abs=0.01 )
+
+    for col in ( 'ra', 'dec' ):
+        assert getattr( meas, col ) == pytest.approx( row[col], abs=0.01/3600. )
+
+    for col in ( 'psf_fit_flags', 'nbadpix', 'is_bad' ):
+        assert getattr( meas, col ) == row[col]
+
+    assert row['flux_psf'] == pytest.approx( meas.flux_psf * 10**((31.4-ds.zp.zp)/2.5), rel=1e-5 )
+    assert row['flux_psf_err'] == pytest.approx( meas.flux_psf_err * 10**((31.4-ds.zp.zp)/2.5), rel=1e-5 )
+
+    if 'flux_psf_raw' in row:
+        assert meas.flux_psf == pytest.approx( row['flux_psf_raw'], rel=1e-5 )
+        assert meas.flux_psf_err == pytest.approx( row['flux_psf_raw_err'], rel=1e-5 )
+
+    if 'flux_aper_0' in row:
+        assert row['flux_aper_0'] == pytest.approx( meas.flux_apertures[0] *
+                                                    10**((31.4-ds.zp.zp-ds.zp.aper_cors[0])/2.5),
+                                                    rel=1e-5 )
+        assert row['flux_aper_0_err'] == pytest.approx( meas.flux_apertures_err[0] *
+                                                        10**((31.4-ds.zp.zp-ds.zp.aper_cors[0])/2.5),
+                                                        rel=1e-5 )
+        assert row['flux_aper_n'] == pytest.approx( meas.flux_apertures[-1] *
+                                                    10**((31.4-ds.zp.zp-ds.zp.aper_cors[-1])/2.5),
+                                                    rel=1e-5 )
+        assert row['flux_aper_n_err'] == pytest.approx( meas.flux_apertures_err[-1] *
+                                                        10**((31.4-ds.zp.zp-ds.zp.aper_cors[-1])/2.5),
+                                                        rel=1e-5 )
+
+    if 'flux_apertures_raw' in row:
+        assert all( r == pytest.approx( m, rel=1e-5 )
+                    for r, m in zip( row['flux_apertures_raw'], meas.flux_apertures ) )
+        assert all( r == pytest.approx( m, rel=1e-5 )
+                    for r, m in zip( row['flux_apertures_raw_err'], meas.flux_apertures_err ) )
+        assert all( r == pytest.approx(d, abs=0.001) for r, d in zip( row['aper_cor_radii'], ds.zp.aper_cor_radii ) )
+        assert all( c == pytest.approx(d, abs=0.001) for c, d in zip( row['aper_cors'], ds.zp.aper_cors ) )
+
+    if 'newid' in row:
+        assert all( row[col] == val
+                    for col, val in zip( ( 'newid', 'newzpid', 'refid', 'refzpid', 'subid', 'warpedrefid' ),
+                                         ( ds.image.id, ds.zp.id, ds.ref_image.id, ds.ref_zp.id, ds.sub_image.id,
+                                           ds.aligned_ref_image.id ) ) )
+
+    if 'measurements_id' in row:
+        assert row['measurements_id'] == meas.id
+
+    if 'rb' in row:
+        deepscore = [ d for d in ds.deepscores if d.index_in_sources == meas.index_in_sources ]
+        assert len(deepscore) == 1
+        deepscore = deepscore[0]
+        assert row['rb'] == pytest.approx( deepscore.score, abs=1e-5 )
+
+
+def test_get_measurements_for_object( sim_lightcurve_complete_dses_module,
+                                      sim_lightcurve_persistent_sources,
+                                      sim_lightcurve_image_parameters ):
+    _ref, _refds, newdsen, _pips = sim_lightcurve_complete_dses_module
+    measprovid = newdsen[0].measurement_set.provenance_id
+    deepprovid = newdsen[0].deepscore_set.provenance_id
+
+    # Get the object of the 3rd injected persistent source
+    objobj = Object.at_ra_dec( sim_lightcurve_persistent_sources[2]['ra'],
+                               sim_lightcurve_persistent_sources[2]['dec'],
+                               1.0 )[0]
+    assert objobj.ra == pytest.approx( sim_lightcurve_persistent_sources[2]['ra'], abs=1./3600. )
+    assert objobj.dec == pytest.approx( sim_lightcurve_persistent_sources[2]['dec'], abs=1./3600. )
+
+    # Get all measurements for the object; there should be 6, ordered by mjd:
+
+    expected_mjd = np.array(  [  60030.,   60032.,    60037.,    60040.,    60045.,    60055. ] )
+    expected_flux = np.array( [1812.000, 1771.457,  1945.257,  2401.779,  2766.181,  2965.043 ] )
+    expected_rb = np.array(   [ 0.584    , 0.564    , 0.530    , 0.604    , 0.590    , 0.602 ] )
+
+    # Gonna == floats here because I am foolish
+    expected_ds = [ [ newds for newds in newdsen if newds.image.mjd == mjd ][0] for mjd in expected_mjd ]
+
+    # Return objects, no deepprov
+
+    mess = Object.get_measurements_for_object( objobj.id, measprovid, return_format='data_objects' )
+    assert set( mess.keys() ) == { 'measurements', 'subim', 'image', 'zp', 'warpedrefim', 'refzp' }
+    assert all( len(v) == len( expected_mjd ) for v in mess.values() )
+    assert all( i.id == e.image.id for i, e in zip( mess['image'], expected_ds ) )
+    assert all( s.id == e.sub_image.id for s, e in zip( mess['subim'], expected_ds ) )
+    assert all( z.id == e.zp.id for z, e in zip( mess['zp'], expected_ds ) )
+    assert all( w.id == e.aligned_ref_image.id for w, e in zip( mess['warpedrefim'], expected_ds ) )
+    assert all( z.id == e.ref_zp.id for z, e in zip( mess['refzp'], expected_ds ) )
+    assert all( i.mjd == pytest.approx( e, abs=0.0001 ) for i, e in zip( mess['image'], expected_mjd ) )
+    assert all( m.flux_psf == pytest.approx( e, rel=1e-5 ) for m, e in zip( mess['measurements'], expected_flux ) )
+
+    # Return objects with deepprov
+
+    mess = Object.get_measurements_for_object( objobj.id, measprovid, deepprov=deepprovid,
+                                               return_format='data_objects' )
+    assert set( mess.keys() ) == { 'measurements', 'subim', 'image', 'zp', 'warpedrefim', 'refzp', 'deepscore' }
+    assert all( len(v) == len( expected_mjd ) for v in mess.values() )
+    assert all( i.id == e.image.id for i, e in zip( mess['image'], expected_ds ) )
+    assert all( s.id == e.sub_image.id for s, e in zip( mess['subim'], expected_ds ) )
+    assert all( z.id == e.zp.id for z, e in zip( mess['zp'], expected_ds ) )
+    assert all( w.id == e.aligned_ref_image.id for w, e in zip( mess['warpedrefim'], expected_ds ) )
+    assert all( z.id == e.ref_zp.id for z, e in zip( mess['refzp'], expected_ds ) )
+    assert all( i.mjd == pytest.approx( e, abs=0.0001 ) for i, e in zip( mess['image'], expected_mjd ) )
+    assert all( m.flux_psf == pytest.approx( e, rel=1e-5 ) for m, e in zip( mess['measurements'], expected_flux ) )
+    assert all( d.score == pytest.approx( e, abs=1e-3 ) for d, e in zip( mess['deepscore'], expected_rb ) )
+
+    for filts in ( 'r', ['r'], ['r', 'i'], [], None ):
+        mess = Object.get_measurements_for_object( objobj.id, measprovid, return_format='data_objects',
+                                                   filters=filts )
+        assert len( mess['image'] ) == len( expected_mjd )
+
+    for filts in ( 'i', ['i','z'] ):
+        mess = Object.get_measurements_for_object( objobj.id, measprovid, return_format='data_objects',
+                                                   filters=filts )
+        assert len( mess['image'] ) == 0
+
+    # listofdicts and dictoflists
+
+    argsandkeys = [
+        ( {}, set() ),
+        ( {'deepprov': deepprovid}, { 'rb' } ),
+        ( {'include_apertures': True}, { 'flux_aper_0', 'flux_aper_0_err', 'flux_aper_n', 'flux_aper_n_err' } ),
+        ( {'include_apertures': True, 'include_raw': True},
+          { 'flux_aper_0', 'flux_aper_0_err', 'flux_aper_n', 'flux_aper_n_err', 'flux_psf_raw', 'flux_psf_raw_err',
+            'flux_apertures_raw', 'flux_apertures_raw_err', 'aper_cor_radii', 'aper_cors' } ),
+        ( {'include_im_ids': True}, { 'newid', 'newzpid', 'refid', 'refzpid', 'subid', 'warpedrefid' } ),
+        ( {'include_meas_ids': True}, { 'measurements_id' } ),
+        ( {'include_im_ids': True, 'include_meas_ids': True},
+          { 'newid', 'newzpid', 'refid', 'refzpid', 'subid', 'warpedrefid', 'measurements_id' } ),
+    ]
+
+    for kwargs, keys in argsandkeys:
+        basekeys = { 'mjd', 'filter', 'zp', 'x', 'y', 'gfit_x', 'gfit_y', 'major_width', 'minor_width',
+                     'position_angle', 'psf_fit_flags', 'nbadpix', 'negfrac', 'negfluxfrac',
+                     'is_bad', 'ra', 'dec', 'flux_psf', 'flux_psf_err' }
+        allkeys = basekeys.union( keys )
+
+        listmess = Object.get_measurements_for_object( objobj.id, measprovid, **kwargs, return_format='listofdicts' )
+        assert len(listmess) == len(expected_ds)
+
+        for objarg in ( objobj, objobj.id, objobj.name ):
+            dictmess = Object.get_measurements_for_object( objarg, measprovid, **kwargs, return_format='dictoflists' )
+            _compare_dictoflists_to_listofdicts( dictmess, listmess )
+            assert set( dictmess.keys() ) == allkeys
+            for row, ds in zip( listmess, expected_ds ):
+                _check_objmeas_dict( row, ds )
+
+        # TODO test dataframe return
+
+
 # This also has a quick test of Object.at_ra_dec
 # Interestingly, the function we're testing will have been called
 #   in all the fixtures because it's used to generate alerts,
@@ -405,6 +598,21 @@ def test_get_measurements_et_al( sim_lightcurve_complete_dses_module,
     assert np.all( np.isclose( rbs, expected_rb[[3]], atol=0.001 ) )
 
     # TODO : test thresholds when those are implmeneted
+
+
+
+def test_find_objects( sim_lightcurve_persistent_sources,
+                       sim_lightcurve_complete_dses_module ):
+    # Start by just getting all of them.  (A bad idea in production,
+    #  totally reasonable in this test.)
+    allobjdata = Object.find_objects( provtag='sim_lightcurve' )
+    assert set( allobjdata.keys() ) == { 'params', 'objects' }
+    assert set( allobjdata['objects'].keys() ) == { 'object_id', 'n', 'minmag', 'maxsnr' }
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve' )
+    assert len( objdata['objects']['object_id'] ) == 2
+    assert False, "More needs to be written in this test"
+
 
 
 def test_object_legacy_survey_match( test_config ):
