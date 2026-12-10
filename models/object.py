@@ -1556,12 +1556,14 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                 if params['min_n'] is not None:
                     q += sql.SQL( "WHERE n>={minn}\n" ).format( minn=params['min_n'] )
 
-                q += orderby
+                q += orderby + sql.SQL( "\n" )
 
                 if params['limit'] is not None:
                     q += sql.SQL( "LIMIT {limit}\n" ).format( limit=params['limit'] )
                 if params['offset'] is not None:
                     q += sql.SQL( "OFFSET {offset}\n" ).format( offset=params['offset'] )
+                else:
+                    params['offset'] = 0
 
 
                 def dumpalump( pgdb, tab, rows=None, cols=None ):

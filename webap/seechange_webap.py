@@ -1267,7 +1267,7 @@ class FakeAnalysisData( BaseView ):
 
 class ObjectSearch( BaseView ):
     def do_the_things( self ):
-        if not flask.request_is_json:
+        if not flask.request.is_json:
             raise RuntimeError( "Need to pass json POST data to ObjectSearch" )
         inparams = flask.request.json
         return Object.find_objects( **inparams )
