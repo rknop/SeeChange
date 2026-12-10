@@ -1,3 +1,5 @@
+import textwrap
+
 import numpy as np
 
 from psycopg import sql

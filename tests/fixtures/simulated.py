@@ -719,32 +719,62 @@ def sim_lightcurve_rng_module():
 
 
 @pytest.fixture( scope="session" )
-def sim_lightcurve_persistent_sources():
-    # These positions were chosen visually to be near galaxies on the
+def sim_lightcurve_persistent_sources( sim_lightcurve_wcs_headers ):
+    # The first three positions were chosen visually to be near galaxies on the
     #   generated image.  If the simulator code is edited at all, it's
     #   possible that the image generated with the same random seed
     #   will look nothing like the image that was used to choose these
     #   positions.  (But, the tests should still work....)
     sources = [
-        { 'ra': 123.46525473,   # At x=56.2, y=76.9
-          'dec': -3.14735274,
+        { 'x': 56.2,
+          'y': 76.9,
+          # 'ra': 123.46525473,
+          # 'dec': -3.14735274,
           'mjdmaxoff': 29.5,
           'sigmadays': 5.,
           'maxflux': 10000.
          },
-        { 'ra': 123.45663172,   # At x=128.8, y=229.3
-          'dec': -3.12999611,
+        { 'x': 128.8,
+          'y': 229.3,
+          # 'ra': 123.45663172,
+          # 'dec': -3.12999611,
           'mjdmaxoff': 42.2,
           'sigmadays': 10.,
           'maxflux': 2000.,
          },
-        { 'ra': 123.45339241,
-          'dec': -3.14136222,   # At x=157.2, y=129.5
+        { 'x': 157.2,
+          'y': 129.5,
+          # 'ra': 123.45339241,
+          # 'dec': -3.14136222,
           'mjdmaxoff': 49.7,
           'sigmadays': 18.,
           'maxflux': 3000.,
           }
     ]
+
+    # 10 more sources so our find objects test has something to chew on
+    rng = np.random.default_rng( seed=4815162342 )
+    for i in range( 3, 10 ):
+        ok = False
+        while not ok:
+            x = rng.random() * 256
+            y = rng.random() * 256
+            ok = True
+            for j in range( i ):
+                if ( np.fabs( x - sources[j]['x'] ) < 20. ) and ( np.fabs( y - sources[j]['y'] ) < 20. ):
+                    ok = False
+                    break
+        sources.append( { 'x': x,
+                          'y': y,
+                          'mjdmaxoff': rng.random() * 25 + 30,
+                          'sigmadays': max( 5., rng.normal( 15., 3. ) ),
+                          'maxflux': max( 5000., rng.normal( 15000., 5000. ) )
+                         } )
+
+    wcs = WorldCoordinates()
+    wcs.wcs = WCS( sim_lightcurve_wcs_headers )
+    for src in sources:
+        src['ra'], src['dec'] = wcs.wcs.pixel_to_world_values( src['x'], src['y'] )
 
     return sources
 

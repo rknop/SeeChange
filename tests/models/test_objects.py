@@ -11,6 +11,7 @@ import psycopg
 import psycopg.errors
 
 from models.base import SmartSession, PsycopgConnection
+from models.provenance import Provenance
 from models.image import Image
 from models.zero_point import ZeroPoint
 from models.object import Object, ObjectLegacySurveyMatch, ObjectGaiaMatch
@@ -417,9 +418,13 @@ def _check_objmeas_dict( row, ds ):
         assert row['rb'] == pytest.approx( deepscore.score, abs=1e-5 )
 
 
+# This test doesn't really need the "user" fixture, but it's here
+#   so that I can run this this test with --trace to load up
+#   data and be able to futz around with the webap.
 def test_get_measurements_for_object( sim_lightcurve_complete_dses_module,
                                       sim_lightcurve_persistent_sources,
-                                      sim_lightcurve_image_parameters ):
+                                      sim_lightcurve_image_parameters,
+                                      user ):
     _ref, _refds, newdsen, _pips = sim_lightcurve_complete_dses_module
     measprovid = newdsen[0].measurement_set.provenance_id
     deepprovid = newdsen[0].deepscore_set.provenance_id
@@ -602,17 +607,81 @@ def test_get_measurements_et_al( sim_lightcurve_complete_dses_module,
 
 
 def test_find_objects( sim_lightcurve_persistent_sources,
-                       sim_lightcurve_complete_dses_module ):
+                       sim_lightcurve_complete_dses_module,
+                       user ):
     # Start by just getting all of them.  (A bad idea in production,
     #  totally reasonable in this test.)
     allobjdata = Object.find_objects( provtag='sim_lightcurve' )
+    provs = Provenance.get_for_tag( 'sim_lightcurve' )
     assert set( allobjdata.keys() ) == { 'params', 'objects' }
-    assert set( allobjdata['objects'].keys() ) == { 'object_id', 'n', 'minmag', 'maxsnr' }
+
+    info = allobjdata['objects']
+    assert set( info.keys() ) == { 'object_id', 'name', 'ra', 'dec', 'gallat', 'n', 'minmag', 'maxsnr' }
+    objs = { i: Object.get_by_id( i ) for i in info['object_id'] }
+    assert all( objs[k].name == name for k, name in zip( info['object_id'], info['name'] ) )
+    assert all( objs[k].ra == pytest.approx(ra, abs=1e-5) for k, ra in zip( info['object_id'], info['ra'] ) )
+    assert all( objs[k].dec == pytest.approx(dec, abs=1e-5) for k, dec in zip( info['object_id'], info['dec'] ) )
+    # assert all( objs[k].gallat == pytest.approx(g, abs=1e-5) for k, g in zip( info['object_id'], info['gallat'] ) )
+    # This is broken right now; gallat is not getting saved to the database :(
+    assert all( g is None for g in info['gallat'] )
+
+    ltcvs = {}
+    for objid in info['object_id']:
+        ltcvs[objid] = Object.get_measurements_for_object( objid, provs['measuring'], provs['scoring'],
+                                                           return_format='dictoflists' )
+    assert all( len(ltcvs[i]['mjd']) == n for i, n in zip( info['object_id'], info['n'] ) )
 
     objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve' )
-    assert len( objdata['objects']['object_id'] ) == 2
-    assert False, "More needs to be written in this test"
+    expected = set( i for i, n in zip( info['object_id'], info['n'] ) if n >= 2 )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                    objdata['objects']['n'] ) )
+    totngt2 = len( expected )
+    tot = 0
 
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', minra=123.45678, mindec=-3.14159 )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra >= 123.45678 ) and ( objs[i].dec >= -3.14159 ) ) )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+    tot += len( expected )
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', maxra=123.45678, maxdec=-3.14159 )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra <= 123.45678 ) and ( objs[i].dec <= -3.14159 ) ) )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+    tot += len( expected )
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', maxra=123.45678, mindec=-3.14159 )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra <= 123.45678 ) and ( objs[i].dec >= -3.14159 ) ) )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+    tot += len( expected )
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', minra=123.45678, maxdec=-3.14159 )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra >= 123.45678 ) and ( objs[i].dec <= -3.14159 ) ) )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+    tot += len( expected )
+    assert tot == totngt2
+
+    # I make sure there was an object that would match
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', minra=123.461665, maxra=123.461666 )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra >= 123.461665 ) and ( objs[i].ra <= 123.461666 ) ) )
+    assert len(expected) > 0
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+
+    assert False, "More tests need to be written."
 
 
 def test_object_legacy_survey_match( test_config ):

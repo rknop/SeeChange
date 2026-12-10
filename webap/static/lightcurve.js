@@ -20,10 +20,11 @@ seechange.Lightcurve = class
             return;
         }
 
-        this.isforceed = Boolean( isforced );
+        this.isforced = Boolean( isforced );
         this.idfield = this.isforced ? 'diaforcedphotid' : 'measurements_id';
         this.context = context;
         this.data = data;
+        this.rendered = false;
 
         // This is a bit of a mess... it's the order of fields, merged between diaforcedphot and measurements
         //    returns.  this.props has the subset that's actually in data.
@@ -34,11 +35,11 @@ seechange.Lightcurve = class
             'flux_psf': (data, i) => ( rkWebUtil.floatToString( data.flux_psf[i], fmtdef ) + " ± " +
                                        rkWebUtil.floatToString( data.flux_psf_err[i], fmtdef ) ),
             'flux_aper_0': (data, i) => ( rkWebUtil.floatToString( data.flux_aper_0[i], fmtdef ) + " ± " +
-                                          rkWebUtil.floatToSTring( data.flux_aper_0_err[i], fmtdef ) ),
+                                          rkWebUtil.floatToString( data.flux_aper_0_err[i], fmtdef ) ),
             'flux_aper_n': (data, i) => ( rkWebUtil.floatToString( data.flux_aper_n[i], fmtdef ) + " ± " +
-                                          rkWebUtil.floatToSTring( data.flux_aper_n_err[i], fmtdef ) ),
-            'psfflags': (data, i) => "0x" + data.psfflags[i].toString(16);
-            'psf_fit_flags': (data, i) => "0x" + data.psf_fit_flags[i].toString(16);
+                                          rkWebUtil.floatToString( data.flux_aper_n_err[i], fmtdef ) ),
+            'psfflags': (data, i) => "0x" + data.psfflags[i].toString(16),
+            'psf_fit_flags': (data, i) => "0x" + data.psf_fit_flags[i].toString(16),
             'x': (data, i) => data.x[i].toFixed(2),
             'y': (data, i) => data.y[i].toFixed(2),
             'ra': (data, i) => data.ra[i].toFixed(5),
@@ -55,7 +56,24 @@ seechange.Lightcurve = class
             'rb': (data, i) => data.rb[i].toFixed(3),
             'newid': (data, i) => data.newid[i],
             'subid': (data, i) => data.subid[i],
-            'warpedrefid': (data, i) => data.warpedrefid[i]
+            'warpedrefid': (data, i) => data.warpedrefid[i],
+            'measurements_id': (data, i) => data.measurements_id[i]
+        }
+        this.prop_title = {
+            'filter': 'filt',
+            'flux_psf': 'f_psf',
+            'flux_psf_err': 'σ_f_psf',
+            'flux_aper_0': 'f_aper0',
+            'flux_aper_0_err': 'σ_f_aper0',
+            'psf_fit_flags': 'psfflags',
+            'major_width': 'wid_maj',
+            'minor_width': 'wid_min',
+            'position_angle': 'posang',
+            'nbadpix': 'nbad',
+            'negfrac': 'n_rel<0',
+            'netfluxfrac': 'f_rel<0',
+            'warpedrefid': 'refid',
+            'measurements_id': 'id'
         }
                                        
         this.props = [];
@@ -72,7 +90,7 @@ seechange.Lightcurve = class
         }
 
         let defaultparams = {
-            "packagedclips": ( ! this.isforced ),
+            // clipsize is only used for diaforcedphot; for measurements, the clips pre-exist
             "clipsize": 41,
             "oversamp": 3,
             "zscale_new_contrast": 0.1,
@@ -84,7 +102,6 @@ seechange.Lightcurve = class
         this.div = rkWebUtil.elemaker( "div", null, { "classes": [ "vbox", "grow1" ] } );
         this.clipcache = {};
         this.clippromise = {};
-        this.clips_clipsize = null;
         this.clips_photid = null;
         this.imviewcache = {};
         this.imagepromise = {};
@@ -94,6 +111,9 @@ seechange.Lightcurve = class
 
     render()
     {
+        if ( this.rendered ) return;
+        this.rendered = true;
+        
         let self = this;
 
         let hdrtext = this.isforced ? "DIA Forced Photometry for " : "Measurements for ";
@@ -173,7 +193,10 @@ seechange.Lightcurve = class
                 let aper_pointdata = [];
                 for ( let i in this.data.mjd ) {
                     if ( this.data.filter[i] == filt ) {
-                        if ( ! this.data.psfflags[i] ) {
+                        if ( ( this.data.hasOwnProperty('psfflags') && this.data.psfflags[i] ) ||
+                             ( this.data.hasOwnProperty('psf_fit_flags') && this.data.psf_fit_flags[i] ) ) {
+                            // Bad point, do not use
+                        } else {
                             psf_x.push( this.data.mjd[i] );
                             psf_y.push( this.data.flux_psf[i] );
                             psf_dy.push( this.data.flux_psf_err[i] );
@@ -181,7 +204,9 @@ seechange.Lightcurve = class
                             this.psfphotdexen[filt].push( i );
                             psf_pointdata.push( { 'id': this.data[this.idfield][i], 'dex': i } );
                         }
-                        if ( ! this.data.aperflags_0[i] ) {
+                        if ( this.data.hasOwnProperty('aperflags_0') && this.data.aperflags_0[i] ) {
+                            // Bad point, do not use
+                        } else {
                             aper_x.push( this.data.mjd[i] );
                             aper_y.push( this.data.flux_aper_0[i] );
                             aper_dy.push( this.data.flux_aper_0_err[i] );
@@ -241,14 +266,16 @@ seechange.Lightcurve = class
             this.clipcanvases[which].style.height = this.dispsize.toString() + "px";
         }
 
-        tab = rkWebUtil.elemaker( "table", this.cutoutsdiv, { "classes": [ "borderless", "margintopem",
-                                                                           "font75" ] } );
+        let div = rkWebUtil.elemaker( "div", this.cutoutsdiv, { "classes": [ "scrollauto", "width100p",
+                                                                             "grow1", "shrink1" ] } );
+        tab = rkWebUtil.elemaker( "table", div, { "classes": [ "borderless", "margintopem", "font75" ] } );
         this.cliptabcells = {};
         
         let tr;
         for ( let prop of this.props ) {
             tr = rkWebUtil.elemaker( "tr", tab );
-            rkWebUtil.elemaker( "th", tr, { "classes": [ "right" ], "text": prop + ": " } );
+            let title = this.prop_title.hasOwnProperty(prop) ? this.prop_title[prop] : prop;
+            rkWebUtil.elemaker( "th", tr, { "classes": [ "right" ], "text": title + ": " } );
             this.cliptabcells[prop] = rkWebUtil.elemaker( "td", tr );
         }
         tr = rkWebUtil.elemaker( "tr", tab );
@@ -270,6 +297,7 @@ seechange.Lightcurve = class
                                     'sort_group_selector': true,
                                     'display_name_in_image_selector': false,
                                     'show_copy_zoom_button': true,
+                                    'copy_zoom_checked_default': true,
                                     'group_change_callback': (group) => { self.imview_group_change( group.name ) }
                                   } );
     }
@@ -371,55 +399,47 @@ seechange.Lightcurve = class
         let i = this.datadex[ photid ];
 
         let clipsdone = false;
-        if ( this.clipcache.hasOwnProperty( this.clipsize ) ) {
-            if ( this.clipcache[ this.clipsize ].hasOwnProperty( photid ) ) {
-                this.show_thumbnails( this.clipcache[ this.clipsize ][ photid ] );
-                clipsdone = true;
-            }
+        if ( this.clipcache.hasOwnProperty( photid ) ) {
+            this.show_thumbnails( this.clipcache[ photid ] );
+            clipsdone = true;
         }
         if ( ! clipsdone ) {
             let promise = null;
-            if ( this.clippromise.hasOwnProperty( this.clipsize ) ) {
-                if ( this.clippromise[ this.clipsize ].hasOwnProperty( photid ) ) {
-                    promise = this.clippromise[ this.clipsize ][ photid ];
-                }
+            if ( this.clippromise.hasOwnProperty( photid ) ) {
+                promise = this.clippromise[ photid ];
             }
             if ( promise === null ) {
                 if ( this.isforced) {
                     promise = this.context.connector.httpPromise( "diaforcedphotclips/" + photid + "/" + this.clipsize,
                                                                   null, false );
                 } else {
-                    promise = this.context.connector.httpProimise( "cutoutsformeasurements/" + photid, null, false );
+                    promise = this.context.connector.httpPromise( "cutoutsformeasurements/" + photid, null, false );
                 }
-                if ( ! this.clippromise.hasOwnProperty( this.clipsize ) ) {
-                    this.clippromise[ this.clipsize ] = {};
-                }
-                this.clippromise[ this.clipsize ][ photid ] = promise;
             }
+            this.clippromise[ photid ] = promise;
             promise.then( (data) => self.receive_thumbnails(data, photid, self.clipsize) );
         }
 
         // Data table
-        for ( let prop if this.props ) {
-            this.cliptablecells[ prop ].innerHTML = this.propfmt[ prop ]( data, i );
+        for ( let prop of this.props ) {
+            this.cliptabcells[ prop ].innerHTML = this.propfmt[ prop ]( this.data, i );
         }
     }
 
-    receive_thumbnails( data, photid, clipsize )
+    receive_thumbnails( data, photid, default_clipsize )
     {
         let dv = new DataView( data );
-        let returned_clipsize = dv.getUint16( 0, true );
-        if ( clipsize != returned_clipsize ) {
+        let clipsize = dv.getUint16( 0, true );
+        if ( default_clipsize != clipsize ) {
             // We expect this to be the same for forced photometry
             // For measurements, the clips are all pre-saved
             if ( this.isforced ) {
-                window.alert( "Error: expected clipsize " + clipsize + " doesn't match what we got back: "
-                              + returned_clipsize );
+                window.alert( "Error: expected clipsize " + default_clipsize + " doesn't match what we got back: "
+                              + clipsize );
                 return;
             } else {
-                console.log( "Note: expected clipsize " + clipsize + " doesn't match actual clip size: "
-                             + returned_clipsize );
-                clipsize = returned_clipsize;
+                console.log( "Note: expected clipsize " + default_clipsize + " doesn't match actual clip size: "
+                             + clipsize );
             }
         }
         let clipsq = clipsize * clipsize;
@@ -433,11 +453,7 @@ seechange.Lightcurve = class
         let submin = tmp[0];
         let submax = tmp[1];
 
-        if ( ! this.clipcache.hasOwnProperty( clipsize ) ) {
-            this.clipcache[ clipsize ] = {};
-        }
-
-        this.clipcache[ clipsize ][ photid ] = {
+        this.clipcache[ photid ] = {
             'photid': photid,
             'clipsize': clipsize,
             'new': newdata,
@@ -449,13 +465,12 @@ seechange.Lightcurve = class
             'submax': submax
         };
 
-        this.show_thumbnails( this.clipcache[ clipsize ][ photid ] );
+        this.show_thumbnails( this.clipcache[ photid ] );
     }
 
     show_thumbnails( clips )
     {
         this.clips_photid = clips['photid'];
-        this.clips_clipsize = clips['clipsize'];
         let newdata = clips['new'];
         let refdata = clips['ref'];
         let subdata = clips['sub'];
@@ -509,7 +524,7 @@ seechange.Lightcurve = class
 
     click_on_thumbnail( which )
     {
-        if ( ( this.clips_clipsize === null ) || ( this.clips_photid === null ) ) return;
+        if ( this.clips_photid === null ) return;
         this.update_imview( this.clips_photid, which );
     }
 }

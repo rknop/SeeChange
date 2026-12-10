@@ -1296,7 +1296,7 @@ class CutoutsForMeasurements( BaseView ):
 
         return bytes( barf )
 
-    
+
 # ======================================================================
 
 class AllMeasurementsForObj( BaseView ):
@@ -1315,16 +1315,16 @@ class AllMeasurementsForObj( BaseView ):
                     return f"Can't find object with id {objid}", 422
 
             measprov = Provenance.get_for_tag( provtag, process='measuring', pgdb=pgdb )
-            if prov is None:
+            if measprov is None:
                 return f"Can't find provenance for tag {provtag} process measuring", 422
             scoreprov = Provenance.get_for_tag( provtag, process='scoring', pgdb=pgdb )
 
             rval = Object.get_measurements_for_object( objid, measprov, deepprov=scoreprov,
                                                        include_apertures=True, include_im_ids=True,
-                                                       include_meas_id=True, return_format="listofdicts",
+                                                       include_meas_ids=True, return_format="dictoflists",
                                                        pgdb=pgdb )
-        rval['objid'] = str(obj.id)
-        rval['objname'] = obj.name
+        rval['objid'] = str(objobj.id)
+        rval['objname'] = objobj.name
         rval['provtag'] = provtag
 
         return rval
@@ -1432,7 +1432,7 @@ server_session = flask_session.Session( app )
 sys.path.insert( 0, pathlib.Path(__name__).resolve().parent )
 import rkauth_flask
 import conductor
-import ltcv
+# import ltcv
 
 # Make sure we have the info we need to connect to the database and send password upate email
 kwargs = {
@@ -1461,7 +1461,7 @@ rkauth_flask.RKAuthConfig.setdbparams( **kwargs )
 # Register urls from subapps
 app.register_blueprint( rkauth_flask.bp )
 app.register_blueprint( conductor.bp )
-app.register_blueprint( ltcv.bp )
+# app.register_blueprint( ltcv.bp )
 
 # Configure urls
 urls = {

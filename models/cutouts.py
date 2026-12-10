@@ -1,6 +1,6 @@
 import os
-import numpy as np
 
+import numpy as np
 from psycopg import sql
 import sqlalchemy as sa
 from sqlalchemy import orm
@@ -24,23 +24,37 @@ from models.source_list import SourceList
 
 
 class Co_Dict(dict):
-    """Cutouts Dictionary used in Cutouts to store dictionaries which hold data arrays
-    for individual cutouts. Acts as a normal dictionary, except when a key is passed
-    using bracket notation (such as "co_dict[source_index_7]"), if that key is not present
-    in the Co_dict then it will search on disk for the requested data, and if found
-    will silently load that data and return it.
-    Must be assigned a Cutouts object to its cutouts attribute so that it knows
-    how to look for data.
-    """
-    def __init__(self, *args, **kwargs):
-        self.cutouts = None  # this must be assigned before use
-        super().__init__(self, *args, **kwargs)
+    """Cutouts Dictionary used in Cutouts.
 
-    def __getitem__(self, key):
-        if key not in self.keys():
-            if self.cutouts.filepath is not None:
-                self.cutouts.load_one_co_dict(key) # no change if not found
-        return super().__getitem__(key)
+    Used in cutouts to store dictionaries which hold data arrays for
+    individual cutouts. Acts as a normal dictionary, except that when
+    getting an item (either via bracket notation or .get()), if the key
+    is not present in the Co_dict then it will search on disk for the
+    requested data, and if found will silently load that data and return
+    it.
+
+    Must be assigned a Cutouts object to its cutouts attribute so that
+    it knows how to look for data.
+
+    """
+    def __init__( self, *args, **kwargs ):
+        self.cutouts = None  # this must be assigned before use
+        super().__init__( *args, **kwargs )
+
+    def get( self, key, default=None ):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __missing__( self, key ):
+        if self.cutouts is None:
+            raise RuntimeError( "Must set cutouts before accessing elements" )
+        if self.cutouts.filepath is not None:
+            self.cutouts.load_one_co_dict( key ) # no change if not found
+        if key in self:
+            return super().__getitem__( key )
+        raise KeyError( key )
 
 
 class Cutouts(Base, UUIDMixin, FileOnDiskMixin, HasBitFlagBadness):

@@ -211,7 +211,7 @@ div.shrink1 { flex-shrink: 1; }
 .marginrightem { margin-right: 1em }
 .marginbotex { margin-bottom: 1ex }
 .margintopem { margin-top: 1em }
-.margintopex { margin-top: 1em }
+.margintopex { margin-top: 1ex }
 
 .fullborder { border: 2px solid var(--full-color-border); }
 .mostlyborder { border: 2px solid var(--mostlyfull-color-border); }
@@ -232,6 +232,7 @@ div.shrink1 { flex-shrink: 1; }
 .maxheight20em { max-height: 20em }
 .scrollx { overflow-x: scroll }
 .scrolly { overflow-y: scroll }
+.scrollauto { overflow: auto }
 
 .content-box { box-sizing: content-box; }
 
