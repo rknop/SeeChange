@@ -116,7 +116,7 @@ seechange.Lightcurve = class
         
         let self = this;
 
-        let hdrtext = this.isforced ? "DIA Forced Photometry for " : "Measurements for ";
+        let hdrtext = this.isforced ? "DIA Forced Photometry for " : "Detections for ";
         rkWebUtil.elemaker( "h2", this.div, { "text": hdrtext + this.data.objname
                                               + " ( " + this.data.objid + " )" } );
 

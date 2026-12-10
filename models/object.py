@@ -1024,12 +1024,179 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
 
 
     @classmethod
-    def find_objects( cls, **inparams ):
-        """Find objects based on various criteria
+    def find_objects( cls, pgdb=None, **inparams ):
+        """Find objects based on various criteria.
 
-        Does NOT return Object objects,but a dictionary of stuff. (Docs TODO.)
+        The necronomicon of constructed SQL.
+
+        Does NOT return Object objects, bug a dictionary of stuff; see
+        below.
+
+        Parameters
+        ----------
+          provtag: str or Provenance (required)
+            The provenance tag for measurements (process 'measuring')
+            and (if needed) deepscores (process 'scoring').
+
+          minra: float (optional)
+            If given, only find objects with this ra (in degrees) or
+            higher.  NOTE: if both minra and maxra are given, and
+            minra>maxra, then it's assumed to be a range around 0°.
+
+          maxra: float (optional)
+            If given, only find objects with this ra (in degrees) or
+            lower.
+
+          mindec: float (optional)
+            If given, only find objects with this dec (in degrees) or
+            higher.
+
+          maxdec: float (optional)
+            If given, only find objects with this dec (in degrees) or
+            lower.
+
+          minsn: float (optional)
+            Used with min_n; only count objects with S/N at least this
+            value.
+
+          minrb: float (optional)
+            Used with min_n; only count objects with real/bogus at least
+            this value.  (Will also incidentally exclude detections for
+            which scoring has not been run.
+
+          min_n: int (optional)
+            Only return objects with at least this many detections
+
+          min_nbands: int (optional)
+            Only include objects with detections in at least this many
+            filters.  (NOT TESTED.)
+
+          include_mjd0, include_mjd1: float (optional)
+            If either of these are given, you must also include
+            include_min_n.  These define an MJD range in which there
+            must be at least include_min_n detections.  If you leave out
+            either end, that end is open.  (So, setting
+            include_mjd0=60000. and omitting include_mjd1 means count
+            detections after mjd 60000.)
+
+          include_min_n: int (optional)
+            Ignored if neither include_mjd0 nor include_mjd1 are given.
+            There must be at least this many detections in the time
+            range [include_mjd0, include_mjd1].
+
+          include_minsn: float (optional)
+            Only count detections with S/N >= include_minsn when
+            comparing to include_min_n.
+
+          include_minrb: float (optional)
+            Only count detections with r/b >= include_minrb when
+            comparing to include_min_n.  (Will also not count objects
+            for which scoring is not run.)
+
+          exclude_mjd0, exclude_mjd1: float (optional)
+            This defines a range outside of which there must be no more
+            than exclude_max_n detections.  If one end is not given,
+            that side isn't used.  So, for example, setting
+            exclude_mjd0=59990. and omitting exclude_mjd1, this will
+            throw out all objects with exclude_max_n or more detections
+            before mjd 59990.
+
+          exclude_max_n: int (optional)
+            Ignored if netiher exclude_mjd0 nor exclude_mjd1 are given.
+            There may be no more than exclude_max_n detections outside
+            [exclude_mjd0, exclude_mjd1].
+
+          exclude_minsn: float (optional)
+            When comparing to exclude_max_n, only count detections with
+            at least this S/N.
+
+          exclude_minrb: float (optional)
+            When comparing to exclude_max_n, only count detections with
+            at least this r/b.  (Will also not count detections for
+            which scoring was not run.)
+
+          orderby: str or list, default "maxn"
+            Sorting criteria.  One of, or a list of, "minn", "maxn",
+            "minminmjd", "maxminmjd", "minmaxmjd", "maxmaxmjd", "minra",
+            "maxra", "mindec", "maxdec", "minmag", "maxmag", "minsnr",
+            "maxsnr", "minn_in_window", "maxn_in_window",
+            "minn_out_window", "maxn_out_window".  "max" means sort
+            descending, "min" means sort ascending.
+
+            "mag" refers to the minimum detection of a magnitude.  (So
+            "minmag" means sort by minimum (brightest) magnitude
+            ascending, "maxmag" means sort by minimum (brightest)
+            magnitude descending.  The former is what you want if you
+            want to find the brightest detections.)
+
+            "snr" refers to the maximum snr of any detection.
+
+            "minn_in_window" and "maxn_in_window" require include_min_n
+            and at least one of include_mjd0 or include_mjd1.  (You will
+            get SQL errors if you try to do it wrong.)
+
+            "minn_out_window" and "maxn_out_window" require
+            exclude_max_n and at least one of exclude_mjd0 or
+            exclude_mjd1.  (You will get SQL errors if you try to do it
+            wrong.)
+
+          limit: int (optional)
+            If given, only return this many objects.
+
+          offset: int (optional)
+            Only really makes sense to use with limit.  If given, the
+            limit objects will start at this offset.  So, assuming that
+            new detections are not being saved to the database (which is
+            a pretty big assumption...), repeated calls starting limit
+            at 0 and incrementing by offset until <offset are returned
+            lets you step through everything.
+
+        Returns
+        =======
+          Dictionary with two keys, 'params' and 'objects'.
+
+          'params' returns all the parameters you specified (except for
+          pgdb).  The ones you didn't include have their default (which
+          is usually None).
+
+          'objects' is itself a dictionary.  Each value in the objects
+          dictionary is a list, all lists of the same length.  The
+          keys are (without any promise WRT ordering):
+
+             object_id
+             name
+             ra
+             dec
+             gallat    [ NOTE: currently always None, this is broken ]
+             n         [ number of detections ]
+             minmag    [ minimum (brightest) magnitude of all detections ]
+             maxsnr    [ maximum S/N of all detections ]
+             nfilters  [ number of different filters with detections ]
+
+          If you specified include_mjd0 or include_mjd1, additional columns:
+
+             n_in_window
+             minmag_in_window
+             maxsnr_in_window
+             nfilters_in_window
+
+          If you specified exclude_mjd0 or exclude_mjd1, additional columns:
+
+             n_out_window,
+             minmag_out_window,
+             maxsnr_out_window,
+
+          The value of the 'objects' return is (I think) suitable for
+          direct import into a pandas dataframe, though you should make
+          sure to use pyarrow types (which can handle integer fields
+          with nulls without turning them into doubles).
 
         """
+        omgdebug = False
+        omgomgomgdebug = False
+
+        SCLogger.debug( "find_objects starting" )
+
         params = { 'provtag': None,
                    'minra': None,
                    'maxra': None,
@@ -1050,7 +1217,8 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                    'exclude_minsn': None,
                    'exclude_max_n': None,
                    'offset': None,
-                   'limit': None
+                   'limit': None,
+                   'orderby': "maxn"
                   }
 
         if not set( inparams.keys() ).issubset( set( params.keys() ) ):
@@ -1059,6 +1227,40 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
         params.update( inparams )
         if params['provtag'] is None:
             raise ValueError( "Must give Object.find_objects a provtag." )
+
+        if params['orderby'] is None:
+            if ( params['offset'] is None ) or ( params['limit'] is None ):
+                SCLogger.warning( "Finding objects using offset and/or limit without orderby is a bad idea." )
+            orderby = sql.SQL( "" )
+        else:
+            orderbysql = { 'minn': 'n',
+                           'maxn': 'n DESC',
+                           'minminmjd': 'minmjd',
+                           'maxminmjd': 'minmjd DESC',
+                           'minmaxmjd': 'maxmjd',
+                           'maxmaxmjd': 'maxmjd DESC',
+                           'minra': 'ra',
+                           'maxra': 'ra DESC',
+                           'mindec': 'dec',
+                           'maxdec': 'dec DESC',
+                           'minmag': 'minmag',
+                           'maxmag': 'minmag DESC',
+                           'minsnr': 'maxsnr',
+                           'maxsnr': 'maxsnr DESC',
+                           'minn_in_window': 'n_in_window',
+                           'maxn_in_window': 'n_in_window DESC',
+                           'minn_out_window': 'n_out_window',
+                           'maxn_out_window': 'n_out_window DESC'
+                          }
+            orderby = "ORDER BY "
+            orderfields = listify( params['orderby'], require_string=True )
+            comma = ""
+            for field in orderfields:
+                if field not in orderbysql.keys():
+                    raise ValueError( f"Unknown sort key {field}" )
+                orderby += f"{comma}{orderbysql[field]}"
+                comma = ", "
+            orderby = sql.SQL( orderby )
 
         radecwhere = ""
         if ( params['minra'] is not None ) and ( params['maxra'] is not None ):
@@ -1079,48 +1281,44 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
         radecwhere = sql.SQL( radecwhere ).format( minra=params['minra'], maxra=params['maxra'],
                                                    mindec=params['mindec'], maxdec=params['maxdec'] )
 
-        with PGDB() as pgdb:
+        innerq_template = sql.SQL( textwrap.dedent(
+            """\
+            SELECT m.object_id, o.name, o.ra, o.dec, o.gallat,
+                   m._id, i.mjd, i.filter, z.zp, m.flux_psf, m.flux_psf_err, ms.provenance_id
+                  FROM measurements m
+                  INNER JOIN objects o ON m.object_id=o._id
+                  INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id
+                  {rbjoin}
+                  INNER JOIN cutouts c ON ms.cutouts_id=c._id
+                  INNER JOIN source_lists s ON c.sources_id=s._id
+                  INNER JOIN images i ON s.image_id=i._id
+                  INNER JOIN image_subtraction_components isc ON isc.image_id=i._id
+                  INNER JOIN zero_points z ON isc.new_zp_id=z._id
+                  WHERE ms.provenance_id={measprov}{radecwhere}"""
+        ) )
+
+        with PGDB( pgdb ) as pgdb:
             try:
                 provs = Provenance.get_for_tag( params['provtag'], pgdb=pgdb )
-
-                innerq_template = sql.SQL( textwrap.dedent(
-                    """\
-                    SELECT m.object_id, o.name, o.ra, o.dec, o.gallat,
-                           m._id, i.mjd, i.filter, z.zp, m.flux_psf, m.flux_psf_err, ms.provenance_id
-                          FROM measurements m
-                          INNER JOIN objects o ON m.object_id=o._id
-                          INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id
-                          {rbjoin}
-                          INNER JOIN cutouts c ON ms.cutouts_id=c._id
-                          INNER JOIN source_lists s ON c.sources_id=s._id
-                          INNER JOIN images i ON s.image_id=i._id
-                          INNER JOIN image_subtraction_components isc ON isc.image_id=i._id
-                          INNER JOIN zero_points z ON isc.new_zp_id=z._id
-                          WHERE ms.provenance_id={measprov}{radecwhere}
-                    """
-                ) )
-
 
                 if ( params['include_mjd0'] is not None ) or ( params['include_mjd1'] is not None ):
                     if params['include_min_n'] is None:
                         raise ValueError( "Must include a minimum in-window number with include_mjd0 "
                                           "and/or include_mjd1" )
-                    _and = sql.SQL( "" )
-                    cuts = sql.SQL( "WHERE " )
+                    cuts = sql.SQL( "" )
                     if params['include_mjd0'] is not None:
-                        cuts += sql.SQL( "{_and}mjd>={mjd0}" ).format( _and=_and, mjd0=params['include_mjd0'] )
-                        _and = sql.SQL( "\n      AND " )
+                        cuts += sql.SQL( "\n        AND i.mjd>={mjd0}" ).format( mjd0=params['include_mjd0'] )
                     if params['include_mjd1'] is not None:
-                        cuts += sql.SQL( "{_and}mjd<={mjd1}" ).format( _and=_and, mjd1=params['include_mjd1'] )
-                        _and = sql.SQL( "\n      AND " )
+                        cuts += sql.SQL( "\n        AND i.mjd<={mjd1}" ).format( mjd1=params['include_mjd1'] )
                     if params['include_minsn'] is not None:
-                        cuts += sql.SQL( "{_and}snr>={minsn}" ).format( _and=_and, minsn=params['include_minsn'] )
+                        cuts += sql.SQL( "\n        AND m.flux_psf_err>0 AND m.flux_psf>={minsn}*m.flux_psf_err"
+                                        ).format( minsn=params['include_minsn'] )
                     if params['include_minrb'] is not None:
                         rbjoin = sql.SQL( "      INNER JOIN deepscore_sets ds ON ds.measurementset_id=ms._id\n"
                                           "                                  AND ds.provenance_id={dsprov}\n"
                                           "      INNER JOIN deepscores d ON d.deepscoreset_id=ds._id\n"
                                           "                             AND d.index_in_sources=m.index_in_sources\n"
-                                          "                             AND d.score>={minrb}\n"
+                                          "                             AND d.score>={minrb}"
                                          ). format( dsprov=provs['scoring'].id, minrb=params['include_minrb'] )
                     else:
                         rbjoin = sql.SQL( "" )
@@ -1135,13 +1333,12 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                                  COUNT(_id) AS n_in_window, MIN(mag) AS minmag_in_window,
                                  MAX(snr) AS maxsnr_in_window
                           FROM
-                          ( SELECT object_id, name, ra, dec, gallat, mjd,
+                          ( SELECT _id, object_id, name, ra, dec, gallat, mjd, filter,
                                    CASE WHEN flux_psf > 0 THEN -1.085736*ln(flux_psf)+sq.zp ELSE NULL END AS mag,
                                    CASE WHEN flux_psf_err > 0 THEN flux_psf/flux_psf_err ELSE NULL END AS snr
                             FROM (
-                              {innerq}
+                              {innerq}{cuts}
                             ) sq
-                            {cuts}
                           ) subsubq
                           GROUP BY object_id, name, ra, dec, gallat
                         ) subq
@@ -1156,16 +1353,16 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                     in_window_q = None
 
                 if ( params['exclude_mjd0'] is not None ) or ( params['exclude_mjd1'] is not None ):
-                    _and = sql.SQL( "" )
                     if ( params['exclude_mjd0'] is not None ) and ( params['exclude_mjd1'] is not None ):
-                        cuts = sql.SQL( "WHERE ( mjd<={mjd0} OR mjd>={mjd1} )"
+                        cuts = sql.SQL( "\n        AND ( mjd<={mjd0} OR mjd>={mjd1} )"
                                         ).format( mjd0=params['exclude_mjd0'], mjd1=params['exclude_mjd1'] )
                     elif params['exclude_mjd0'] is not None:
-                        cuts = sql.SQL( "WHERE mjd<{mjd0}" ).format( mjd0=params['exclude_mjd0'] )
+                        cuts = sql.SQL( "\n        AND mjd<{mjd0}" ).format( mjd0=params['exclude_mjd0'] )
                     else:
-                        cuts = sql.SQL( "WHERE mjd>{mjd1}" ).format( mjd1=params['exclude_mjd1'] )
+                        cuts = sql.SQL( "\n        AND mjd>{mjd1}" ).format( mjd1=params['exclude_mjd1'] )
                     if params['exclude_minsn'] is not None:
-                        cuts += sql.SQL( "\n       AND snr>={minsn}" ).format( minsn=params['exclude_minsn'] )
+                        cuts += sql.SQL( "\n        AND flux_psf_err>0 AND flux_psf>={minsn}*flux_psf_err"
+                                        ).format( minsn=params['exclude_minsn'] )
                     if params['exclude_minrb'] is not None:
                         rbjoin = sql.SQL( "      INNER JOIN deepscore_sets ds ON ds.measurementset_id=ms._id\n"
                                           "                                  AND ds.provenance_id={dsprov}\n"
@@ -1183,50 +1380,25 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                             SELECT * FROM (
                               SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
                                      any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                     any_value(nfilters_in_window) AS nfilters_in_window,
+                                     any_value(n_in_window) AS n_in_window,
+                                     any_value(minmag_in_window) AS minmag_in_window,
+                                     any_value(maxsnr_in_window) AS maxsnr_in_window,
                                      SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) AS n_out_window,
                                      MIN(mag) AS minmag_out_window, MAX(snr) AS maxsnr_out_window
                               FROM (
-                                SELECT sq.mjd, iw.object_id, iw.name, iw.ra, iw.dec, iw.gallat,
+                                SELECT iw.object_id, iw.name, iw.ra, iw.dec, iw.gallat,
                                        iw.nfilters_in_window, iw.n_in_window,
                                        iw.minmag_in_window, iw.maxsnr_in_window,
-                                       sq._id, sq.filter, sq.provenance_id,
+                                       sq._id,
                                        CASE WHEN sq.flux_psf > 0 THEN -1.085736*ln(sq.flux_psf)+sq.zp
                                             ELSE NULL END AS mag,
                                        CASE WHEN sq.flux_psf_err > 0 THEN sq.flux_psf/sq.flux_psf_err
                                             ELSE NULL END AS snr
                                 FROM temp_objectsearch_inwindow iw
                                 LEFT JOIN (
-                                  {innerq}
+                                  {innerq}{cuts}
                                 ) sq ON sq.object_id = iw.object_id
-                                {cuts}
-                              ) subsubq
-                              GROUP BY object_id, nfilters_in_window, n_in_window, minmag_in_window, maxsnr_in_window
-                            ) subq
-                            WHERE n_out_window<={maxout}
-                            """
-                        ) ).format( innerq=innerq_template.format( rbjoin=rbjoin,
-                                                                   measprov=provs['measuring'].id,
-                                                                   radecwhere=radecwhere ),
-                                    cuts=cuts, maxout=params['exclude_max_n'] )
-
-                    else:
-                        out_window_q = sql.SQL( textwrap.dedent(
-                            """\
-                            CREATE TEMP TABLE temp_objectsearch_outwindow AS
-                            SELECT * FROM (
-                              SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
-                                     any_value(dec) AS dec, any_value(gallat) AS gallat,
-                                     SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) AS n_out_window,
-                                     MIN(mag) AS minmag_out_window, MAX(snr) AS maxsnr_out_window
-                              FROM (
-                                SELECT object_id, name, ra, dec, gallat, mjd,
-                                       CASE WHEN flux_psf > 0 THEN -1.085736*ln(flux_psf)+zp ELSE NULL END AS mag,
-                                       CASE WHEN flux_psf_err > 0 THEN flux_psf/flux_psf_err ELSE NULL END AS snr
-                                FROM (
-                                  {innerq}
-                                ) sq
-                                WHERE TRUE
-                                {cuts}
                               ) subsubq
                               GROUP BY object_id
                             ) subq
@@ -1236,13 +1408,42 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                                                                    measprov=provs['measuring'].id,
                                                                    radecwhere=radecwhere ),
                                     cuts=cuts, maxout=params['exclude_max_n'] )
+
+                    else:
+                        # Can't do the cut here, because we don't know enough to join to
+                        #   the other query.  So, the maxout will be interpolated in the
+                        #   final join below.
+                        out_window_q = sql.SQL( textwrap.dedent(
+                            """\
+                            CREATE TEMP TABLE temp_objectsearch_outwindow AS
+                            SELECT * FROM (
+                              SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
+                                     any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                     SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) AS n_out_window,
+                                     MIN(mag) AS minmag_out_window, MAX(snr) AS maxsnr_out_window
+                              FROM (
+                                SELECT _id, object_id, name, ra, dec, gallat, mjd,
+                                       CASE WHEN flux_psf > 0 THEN -1.085736*ln(flux_psf)+zp ELSE NULL END AS mag,
+                                       CASE WHEN flux_psf_err > 0 THEN flux_psf/flux_psf_err ELSE NULL END AS snr
+                                FROM (
+                                  {innerq}{cuts}
+                                ) sq
+                              ) subsubq
+                              GROUP BY object_id
+                            ) subq
+                            """
+                        ) ).format( innerq=innerq_template.format( rbjoin=rbjoin,
+                                                                   measprov=provs['measuring'].id,
+                                                                   radecwhere=radecwhere ),
+                                    cuts=cuts )
                 else:
                     out_window_q = None
 
 
 
                 if params['minsn'] is not None:
-                    cuts = sql.SQL( "WHERE snr>={minsnr}" ).format( minsnr=params['minsn'] )
+                    cuts = sql.SQL( "\n        AND flux_psf_err>0 AND flux_psf>={minsnr}*flux_psf_err"
+                                   ).format( minsnr=params['minsn'] )
                 else:
                     cuts = sql.SQL( "" )
                 if params['minrb'] is not None:
@@ -1255,17 +1456,18 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                 else:
                     rbjoin = sql.SQL( "" )
 
-                if ( out_window_q is not None ) or ( in_window_q is not None ):
+                if in_window_q is not None:
+                    fields = [ 'nfilters_in_window', 'n_in_window',
+                               'minmag_in_window', 'maxsnr_in_window' ]
                     if out_window_q is not None:
                         jtab = sql.Identifier( "temp_objectsearch_outwindow" )
-                        fields = sql.SQL( "ow.n_out_window, ow.minmag_out_window, ow.maxsnr_out_window" )
-                        if in_window_q is not None:
-                            fields += sql.SQL( ", ow.nfilters_in_window, ow.n_in_window, "
-                                               "ow.minmag_in_window, ow.maxsnr_in_window" )
+                        fields.extend( [ 'n_out_window', 'minmag_out_window', 'maxsnr_out_window' ] )
                     else:
                         jtab= sql.Identifier( "temp_objectsearch_inwindow" )
-                        fields = sql.SQL( "ow.nfilters_in_window, ow.n_in_window, "
-                                          "ow.minmag_in_window, ow.maxsnr_in_window" )
+                    anyfields = sql.SQL(",").join( sql.SQL( "any_value({owf}) AS {f}" )
+                                                   .format( owf=sql.Identifier('ow', f), f=sql.Identifier(f) )
+                                                   for f in fields )
+                    fields = sql.SQL(",").join( sql.Identifier('ow', f) for f in fields )
                     q = sql.SQL( textwrap.dedent(
                         """\
                         SELECT object_id, name, ra, dec, gallat, n, minmag, maxsnr, {fields}
@@ -1273,23 +1475,60 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                           SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
                                  any_value(dec) AS dec, any_value(gallat) AS gallat,
                                  SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) as n,
-                                 MIN(mag) AS minmag, MAX(snr) AS maxsnr, {fields}
+                                 MIN(mag) AS minmag, MAX(snr) AS maxsnr,
+                                 MIN(mjd) AS minmjd, MAX(mjd) AS maxmjd,
+                                 COUNT(DISTINCT filter) AS nfilters,
+                                 {anyfields}
                           FROM (
-                            SELECT {fields}, iq._id, iq.mjd, iq.object_id, iq.name, iq.ra, iq.dec, iq.gallat,
+                            SELECT {fields}, iq._id, iq.mjd, iq.object_id, iq.name, iq.filter,
+                                   iq.ra, iq.dec, iq.gallat,
                                    CASE WHEN iq.flux_psf>0 THEN -1.085736*ln(iq.flux_psf)+iq.zp ELSE NULL END AS mag,
                                    CASE WHEN iq.flux_psf_err>0 THEN iq.flux_psf/iq.flux_psf_err ELSE NULL END AS snr
                             FROM {jtab} ow
                             LEFT JOIN (
-                              {innerq}
+                              {innerq}{cuts}
                             ) iq ON iq.object_id = ow.object_id
-                            {cuts}
                           ) ow
-                          GROUP BY object_id, {fields}
+                          GROUP BY object_id
                         ) ow
-                        """ ) ).format( innerq=innerq_template.format( rbjoin=rbjoin,
-                                                                       measprov=provs['measuring'].id,
-                                                                       radecwhere=radecwhere ),
-                                        jtab=jtab, fields=fields, cuts=cuts )
+                        """ ) ).format( innerq=innerq_template.format( rbjoin=rbjoin, radecwhere=radecwhere,
+                                                                       measprov=provs['measuring'].id ),
+                                        jtab=jtab, fields=fields, anyfields=anyfields, cuts=cuts )
+                elif out_window_q is not None:
+                    fields = [ 'n_out_window', 'minmag_out_window', 'maxsnr_out_window' ]
+                    anyfields = sql.SQL(",").join( sql.SQL( "any_value({owf}) AS {f}" )
+                                                   .format( owf=sql.Identifier('ow', f), f=sql.Identifier(f) )
+                                                   for f in fields )
+                    fields = sql.SQL(",").join( sql.Identifier('ow', f) for f in fields )
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT object_id, name, ra, dec, gallat, n, minmag, maxsnr, {fields}
+                        FROM (
+                          SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
+                                 any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                 SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) as n,
+                                 MIN(mag) AS minmag, MAX(snr) AS maxsnr,
+                                 MIN(mjd) AS minmjd, MAX(mjd) AS maxmjd,
+                                 COUNT(DISTINCT filter) AS nfilters,
+                                 {anyfields}
+                          FROM (
+                            SELECT {fields}, iq._id, iq.mjd, iq.object_id, iq.name, iq.filter,
+                                   iq.ra, iq.dec, iq.gallat,
+                                   CASE WHEN iq.flux_psf>0 THEN -1.085736*ln(iq.flux_psf)+iq.zp ELSE NULL END AS mag,
+                                   CASE WHEN iq.flux_psf_err>0 THEN iq.flux_psf/iq.flux_psf_err ELSE NULL END AS snr
+                            FROM (
+                              {innerq}{cuts}
+                            ) iq
+                            LEFT JOIN temp_objectsearch_outwindow ow
+                                   ON iq.object_id = ow.object_id
+                          ) ow
+                          WHERE ow.n_out_window IS NULL OR ow.n_out_window<={maxout}
+                          GROUP BY object_id
+                        ) ow
+                        """ ) ).format( innerq=innerq_template.format( rbjoin=rbjoin, radecwhere=radecwhere,
+                                                                       measprov=provs['measuring'].id ),
+                                        fields=fields, anyfields=anyfields, cuts=cuts,
+                                        maxout=params['exclude_max_n'] )
                 else:
                     q = sql.SQL( textwrap.dedent(
                         """\
@@ -1297,45 +1536,79 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                         FROM (
                           SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
                                  any_value(dec) AS dec, any_value(gallat) AS gallat,
-                                 COUNT(_id) AS N, MIN(mag) AS minmag, MAX(snr) AS maxsnr,
-                                 MAX(mjd) AS maxmjd, COUNT(DISTINCT filter) AS nfilters
+                                 COUNT(_id) AS n, MIN(mag) AS minmag, MAX(snr) AS maxsnr,
+                                 MIN(mjd) AS minmjd, MAX(mjd) AS maxmjd, COUNT(DISTINCT filter) AS nfilters
                           FROM (
                             SELECT object_id, name, ra, dec, gallat, _id, mjd, filter, provenance_id,
                                    CASE WHEN flux_psf > 0 THEN -1.085736*ln(flux_psf)+zp ELSE NULL END as mag,
                                    CASE WHEN flux_psf_err > 0 THEN flux_psf/flux_psf_err ELSE NULL END as snr
                             FROM (
-                              {innerq}
+                              {innerq}{cuts}
                             ) sq
-                            {cuts}
                           ) subsubq
                          GROUP BY object_id
                         ) subq
                         """ ) ).format( innerq=innerq_template.format( rbjoin=rbjoin,
                                                                        measprov=provs['measuring'].id,
                                                                        radecwhere=radecwhere ),
-                                        cuts=cuts, measprov=provs['measuring'].id )
+                                        cuts=cuts )
 
                 if params['min_n'] is not None:
                     q += sql.SQL( "WHERE n>={minn}\n" ).format( minn=params['min_n'] )
+
+                q += orderby
+
                 if params['limit'] is not None:
                     q += sql.SQL( "LIMIT {limit}\n" ).format( limit=params['limit'] )
                 if params['offset'] is not None:
                     q += sql.SQL( "OFFSET {offset}\n" ).format( offset=params['offset'] )
 
 
+                def dumpalump( pgdb, tab, rows=None, cols=None ):
+                    if rows is None:
+                        rows, cols = pgdb.execute( sql.SQL( "SELECT * FROM {tab}" ).format( tab=sql.Identifier(tab) ) )
+                    strio = io.StringIO()
+                    strio.write( f"Dump of table {tab}:\n" )
+                    strio.write( " ".join( f"{c:12.12s}" for c in cols ) )
+                    strio.write( "\n" )
+                    strio.write( " ".join( "------------" for c in cols ) )
+                    strio.write( "\n" )
+                    strio.write( "\n".join( " ".join( f"{str(r):12.12s}" for r in row )  for row in rows ) )
+                    strio.write( "\n" )
+                    SCLogger.debug( strio.getvalue() )
+
                 if in_window_q is not None:
+                    SCLogger.debug( "find_objects sending in-window query" )
                     pgdb.execute( in_window_q )
+                    if omgdebug:
+                        rows, cols = pgdb.execute( "SELECT COUNT(*) FROM temp_objectsearch_inwindow" )
+                        SCLogger.debug( f"temp_objectsearch_inwindow has {rows[0][0]} rows" )
+                        if omgomgomgdebug: dumpalump( pgdb, 'temp_objectsearch_inwindow' )
+
                 if out_window_q is not None:
+                    SCLogger.debug( "find_objects sending out-window query" )
                     pgdb.execute( out_window_q )
+                    if omgdebug:
+                        rows, cols = pgdb.execute( "SELECT COUNT(*) FROM temp_objectsearch_outwindow" )
+                        SCLogger.debug( f"temp_objectsearch_outwindow has {rows[0][0]} rows" )
+                        if omgomgomgdebug: dumpalump( pgdb, 'temp_objectsearch_outwindow' )
+
+                SCLogger.debug( "find_objects sending final query" )
                 rows, cols = pgdb.execute( q )
+                if omgdebug:
+                    SCLogger.debug( f"Final query returned {len(rows)} rows" )
+                    if omgomgomgdebug: dumpalump( pgdb, '(final query)', rows, cols )
 
             finally:
+                # Make sure to clean up
                 pgdb.rollback()
                 pgdb.execute( "DISCARD TEMP" )
 
+            SCLogger.debug( "find_objects packaging results" )
             rval = { 'params': params,
                      'objects': { c: [ r[i] for r in rows ] for i, c in enumerate(cols) }
                     }
+            SCLogger.debug( "find_objects returning" )
             return rval
 
 

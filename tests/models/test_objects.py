@@ -6,9 +6,10 @@ import numbers
 from multiprocessing import Process
 
 import numpy as np
-import sqlalchemy as sa
+import pandas
 import psycopg
 import psycopg.errors
+import sqlalchemy as sa
 
 from models.base import SmartSession, PsycopgConnection
 from models.provenance import Provenance
@@ -630,6 +631,17 @@ def test_find_objects( sim_lightcurve_persistent_sources,
         ltcvs[objid] = Object.get_measurements_for_object( objid, provs['measuring'], provs['scoring'],
                                                            return_format='dictoflists' )
     assert all( len(ltcvs[i]['mjd']) == n for i, n in zip( info['object_id'], info['n'] ) )
+    ltcvdfs  = { k: pandas.DataFrame(v) for k, v in ltcvs.items() }
+    for v in ltcvdfs.values():
+        v['snr'] = v['flux_psf'] / v['flux_psf_err']
+    # To see contents: for k,v in ltcvdfs.items(): print(k); print( v[ ['mjd', 'snr', 'rb'] ] ); print("")
+    #
+    # Object breakdown:
+    #   4 with 6 detections 60030 through 60055
+    #   1 with 5 detections 60030 through 60045
+    #   1 with 2 detections 60040 and 60045
+    #   12 with 1 detection : 60030, 60030, 60030, 60032, 60032, 60032, 60037, 60040, 60040, 60040, 60055, 60055
+    #
 
     objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve' )
     expected = set( i for i, n in zip( info['object_id'], info['n'] ) if n >= 2 )
@@ -672,7 +684,7 @@ def test_find_objects( sim_lightcurve_persistent_sources,
     tot += len( expected )
     assert tot == totngt2
 
-    # I make sure there was an object that would match
+    # As of the RNG on 2026-12-09, there was one object that matched here
     objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', minra=123.461665, maxra=123.461666 )
     expected = set( i for i, n in zip( info['object_id'], info['n'] )
                     if ( ( n >= 2 ) and ( objs[i].ra >= 123.461665 ) and ( objs[i].ra <= 123.461666 ) ) )
@@ -681,7 +693,142 @@ def test_find_objects( sim_lightcurve_persistent_sources,
     assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
                                                             objdata['objects']['n'] ) )
 
-    assert False, "More tests need to be written."
+    # Test minsn
+    objdata = Object.find_objects( min_n=2, minsn=10, provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( (df.snr >= 10. ).sum() >= 2 ) )
+    assert len(expected) < totngt2
+    assert len(expected) == 4
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Test minrb
+    objdata = Object.find_objects( min_n=2, minrb=0.75, provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( ( df.rb >= 0.75 ).sum() >= 2 ) )
+    assert len(expected) == 3
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    objdata = Object.find_objects( min_n=1, minrb=0.75, provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( ( df.rb >= 0.75 ).sum() >= 1 ) )
+    assert len(expected) == 6
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Test minsn and minrb together
+    objdata = Object.find_objects( min_n=2, minrb=0.79, minsn=10., provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( ( (df.rb >= 0.79) & (df.snr >= 10.) ).sum() >= 2 ) )
+    assert len(expected) == 2
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    objdata = Object.find_objects( min_n=1, minrb=0.79, minsn=10., provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( ( (df.rb >= 0.79) & (df.snr >= 10.) ).sum() >= 1 ) )
+    assert len(expected) == 4
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we ask for at least 2 detections between 60025 and 60042, we should just get the first 5
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60042, include_min_n=2 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( (df.mjd >= 60025) & (df.mjd <= 60042) ).sum() >= 2 )
+    assert len(expected) == 5
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we want the sn to be at least 10, that will thow out one of the five
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60042,
+                                   include_minsn=10., include_min_n=2 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( (df.mjd >= 60025) & (df.mjd <= 60042) & (df.snr >= 10.) ).sum() >= 2 )
+    assert len(expected) == 4
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we exclude anything with a detection with mjd > 60050 that leaves us with just one
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60042,
+                                   include_min_n=2, exclude_mjd1=60050, exclude_max_n=0 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd >= 60025) & (df.mjd <= 60042) ).sum() >= 2 )
+                         and ( (df.mjd >= 60050).sum() < 1 ) ) )
+    assert len(expected) == 1
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Unless we only count excludes with snr>10; then we have 3 left
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60042,
+                                   include_min_n=2, exclude_mjd1=60050, exclude_max_n=0, exclude_minsn=10. )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd >= 60025) & (df.mjd <= 60042) ).sum() >= 2 )
+                         and ( ( (df.mjd >= 60050) & (df.snr >= 10.) ).sum() < 1 ) ) )
+    assert len(expected) == 3
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Just as a further test, bump the include top to 60047.  That will have the previous 3, but will
+    #   also pull in the one with just two detections at 60040 and 60045.
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60047, include_min_n=2,
+                                   exclude_mjd1=60050, exclude_max_n=0, exclude_minsn=10 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd >= 60025) & (df.mjd <= 60047) ).sum() >= 2 )
+                         and ( ( (df.mjd >= 60050) & (df.snr >= 10.) ).sum() < 1 ) ) )
+    assert len(expected) == 4
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Add a total min_n=3 to this, back down to 3 results
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60047, include_min_n=2,
+                                   exclude_mjd1=60050, exclude_max_n=0, exclude_minsn=10, min_n=3 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd >= 60025) & (df.mjd <= 60047) ).sum() >= 2 )
+                         and ( ( (df.mjd >= 60050) & (df.snr >= 10.) ).sum() < 1 )
+                         and ( len(df) >= 3 ) ) )
+    assert len(expected) == 3
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Test just excluding.  If we exclude everything with a detection > 60050, that throws out 6 of the 18
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd1=60050, exclude_max_n=0 )
+    expected = set( k for k, df in ltcvdfs.items() if ( (df.mjd > 60050).sum() <= 0 ) )
+    assert len(expected) == 12
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we exclude everything with a detection before 60039, we're left with the 2-detection object
+    #    and five of the single-detection objects
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_max_n=0 )
+    expected = set( k for k, df in ltcvdfs.items() if ( (df.mjd < 60039).sum() <= 0 ) )
+    assert len(expected) == 6
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we also make the exclude dependent on S/N > 10, it brings back one of the six-detection objects
+    #   and one of the one-detection objects
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_max_n=0, exclude_minsn=10. )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( (df.mjd < 60039) & (df.snr>=10.) ).sum() <= 0 ) )
+    assert len(expected) == 8
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we exclude anything with s/n>10. outside (60039, 60046), we
+    # keep one of the 6-detection objects, the 2-detection object, and 4
+    # of the 1-detection object (one of which has a detection that's too low sn).
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_mjd1=60046,
+                                   exclude_max_n=0, exclude_minsn=10. )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd < 60039) | ( df.mjd > 60046 ) ) & (df.snr>=10.) ).sum() <= 0 ) )
+    assert len(expected) == 6
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we add a minimum of two detections, that will keep just the 6- and 2-detection objects
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_mjd1=60046,
+                                   exclude_max_n=0, exclude_minsn=10., min_n=2 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( ( (df.mjd < 60039) | (df.mjd > 60046) ) & (df.snr>=10.) ).sum() <= 0 )
+                         and len(df) >= 2 ) )
+
+    assert len(expected) == 2
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If instead we throw out things with more than two s/n>10 detections outside [60039,60046],
+    #   we only throw out three of the 6-detection objects and the 5-detection object,
+    #   leave us with one 6-detection object, one 2-detection object, and all twelve 1-detection objects.
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_mjd1=60046,
+                                   exclude_max_n=2, exclude_minsn=10. )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd < 60039) | ( df.mjd > 60046 ) ) & (df.snr>=10.) ).sum() <= 2 ) )
+    assert len(expected) == 14
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # TODO : test include_minrb, exclude_minrb
+
+    # TODO : expand fixture to have more than one filter so we can test min. distinct filters
 
 
 def test_object_legacy_survey_match( test_config ):
