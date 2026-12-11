@@ -963,15 +963,17 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
         names = []
 
         for i in range( number ):
-            # Generate the letters such that 0=a, 1=b, ..., 25=z, 26=aa, 27=ab, ..., 51=az, 53=ba, ...
-            #   701=zz, 702=aaa, 702=aab, ...
             if firstnum is not None:
-                num = firstnum + i + 1   # +1 so we can start counting at 0
+                num = firstnum + i
+
+                # Generate the letters such that 0=a, 1=b, ..., 25=z, 26=aa, 27=ab, ..., 51=az, 53=ba, ...
+                #   701=zz, 702=aaa, 702=aab, ...
+                letnum = num + 1   # +1 so we can start counting at 0
                 letters = ""
-                while num > 0:
-                    num -= 1
-                    letters = chr( ord('a') + num % 26 ) + letters
-                    num //= 26
+                while letnum > 0:
+                    letnum -= 1
+                    letters = chr( ord('a') + letnum % 26 ) + letters
+                    letnum //= 26
 
             name = formatstr
             repl = "_percent_"

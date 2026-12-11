@@ -85,16 +85,18 @@ def test_generate_names():
         names = Object.generate_names( number=1, year=3502, formatstr="test_gen_name%Y%A", nocommit=False )
         assert names == [ "test_gen_name3502A" ]
 
-        names = Object.generate_names( number=26**3, year=3503, formatstr="test_gen_name%Y%a", nocommit=False )
+        names = Object.generate_names( number=26**3 + 26**2 + 26 + 1, year=3503,
+                                       formatstr="test_gen_name%Y%a", nocommit=False )
         assert names[0] == "test_gen_name3503a"
         assert names[25] == "test_gen_name3503z"
-        assert names[1*26 + 0] == "test_gen_name3503ba"
-        assert names[1*26 + 25] == "test_gen_name3503bz"
-        assert names[2*26 + 0] == "test_gen_name3503ca"
-        assert names[25*26 + 25] == "test_gen_name3503zz"
-        assert names[1*(26**2) + 0*26 + 0] == "test_gen_name3503baa"
-        assert names[25*(26**2) + 0*26 + 0] ==  "test_gen_name3503zaa"
-        assert names[25*(26**2) + 25*26 + 25] == "test_gen_name3503zzz"
+        assert names[1*26 + 0] == "test_gen_name3503aa"
+        assert names[1*26 + 25] == "test_gen_name3503az"
+        assert names[2*26 + 0] == "test_gen_name3503ba"
+        assert names[26*26 + 25] == "test_gen_name3503zz"
+        assert names[1*(26**2) + 1*26 + 0] == "test_gen_name3503aaa"
+        assert names[26*(26**2) + 1*26 + 0] ==  "test_gen_name3503zaa"
+        assert names[26*(26**2) + 26*26 + 25] == "test_gen_name3503zzz"
+        assert names[1*(26**3) + 1*(26**2) + 1*26 + 0] == "test_gen_name3503aaaa"
 
         names = Object.generate_names( number=1, year=3503, month=6, day=26, formatstr="test_gen_names_%Y_%m_%d" )
         assert names == [ 'test_gen_names_3503_06_26' ]
