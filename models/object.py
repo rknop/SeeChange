@@ -1,4 +1,5 @@
 import io
+import time
 import uuid
 import numbers
 import requests
@@ -642,7 +643,7 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
     def associate_measurements( cls, measurements, radius=None, year=None, month=None, day=None, no_new=False,
                                 no_associate_legacy_survey=False, liumatch_radius=None, liumatch_server=None,
                                 no_associate_gaia=False, gaiamatch_radius=None, gaiacat=None,
-                                is_testing=False, connection=None, nocommit=False ):
+                                is_testing=False, connection=None, testsleep=None ):
         """Associate an object with each member of a list of measurements.
 
         Will create new objects (saving them to the database), and will
@@ -728,11 +729,8 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
             Database connection.  Will create and close one if this is
             None.  Warning : will commit and/or rollback.
 
-          nocommit : bool, default False
-            Do not commit to the database at the end of doing all the
-            things.  You really want to leave this at False; it's here
-            for test_generate_names_race_condition in
-            tests/models/test_objects.py
+          testsleep : float, default None
+            Do not used, used in our tests.
 
         """
 
@@ -791,27 +789,30 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
                                             { 'id': objid, 'name': name, 'ra': m.ra, 'dec': m.dec,
                                               'testing': is_testing } )
                             m.object_id = objid
-                            if not nocommit:
-                                # Make sure the object is committed even if one
-                                #  of the get_object_matches does a database
-                                #  rollback.
-                                conn.commit()
+                            if testsleep is not None:
+                                time.sleep( testsleep )
 
-                                # Don't care about the return value for the matches,
-                                #   just making sure the database is loaded for
-                                #   later alert purposes
-                                if not no_associate_legacy_survey:
-                                    SCLogger.debug( "Starting legacy survey matching..." )
-                                    ObjectLegacySurveyMatch.get_object_matches( objid, con=conn,
-                                                                                radius=liumatch_radius,
-                                                                                liuserver=liumatch_server )
-                                    SCLogger.debug( "...done with legacy survey matching." )
+                            # Make sure the object is committed even if one
+                            #  of the get_object_matches does a database
+                            #  rollback.
+                            conn.commit()
 
-                                if not no_associate_gaia:
-                                    SCLogger.debug( "Starting gaia matching..." )
-                                    ObjectGaiaMatch.get_object_matches( objid, radius=gaiamatch_radius,
-                                                                        gaiacat=gaiacat, con=conn )
-                                    SCLogger.debug( "...done with gaia matching." )
+                            # Don't care about the return value for the matches,
+                            #   just making sure the database is loaded for
+                            #   later alert purposes
+                            if not no_associate_legacy_survey:
+                                SCLogger.debug( "Starting legacy survey matching..." )
+                                ObjectLegacySurveyMatch.get_object_matches( objid, con=conn,
+                                                                            radius=liumatch_radius,
+                                                                            liuserver=liumatch_server )
+                                SCLogger.debug( "...done with legacy survey matching." )
+
+                            if not no_associate_gaia:
+                                SCLogger.debug( "Starting gaia matching..." )
+                                ObjectGaiaMatch.get_object_matches( objid, radius=gaiamatch_radius,
+                                                                    gaiacat=gaiacat, con=conn )
+                                SCLogger.debug( "...done with gaia matching." )
+
                     finally:
                         # Make sure database locks are released
                         conn.rollback()
@@ -963,15 +964,17 @@ class Object(Base, UUIDMixin, SpatiallyIndexed):
         names = []
 
         for i in range( number ):
-            # Generate the letters such that 0=a, 1=b, ..., 25=z, 26=aa, 27=ab, ..., 51=az, 53=ba, ...
-            #   701=zz, 702=aaa, 702=aab, ...
             if firstnum is not None:
-                num = firstnum + i + 1   # +1 so we can start counting at 0
+                num = firstnum + i
+
+                # Generate the letters such that 0=a, 1=b, ..., 25=z, 26=aa, 27=ab, ..., 51=az, 53=ba, ...
+                #   701=zz, 702=aaa, 702=aab, ...
+                letnum = num + 1   # +1 so we can start counting at 0
                 letters = ""
-                while num > 0:
-                    num -= 1
-                    letters = chr( ord('a') + num % 26 ) + letters
-                    num //= 26
+                while letnum > 0:
+                    letnum -= 1
+                    letters = chr( ord('a') + letnum % 26 ) + letters
+                    letnum //= 26
 
             name = formatstr
             repl = "_percent_"

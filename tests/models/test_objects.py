@@ -8,10 +8,11 @@ from multiprocessing import Process
 import numpy as np
 import pandas
 import psycopg
+from psycopg import sql
 import psycopg.errors
 import sqlalchemy as sa
 
-from models.base import SmartSession, PsycopgConnection
+from models.base import SmartSession, PsycopgConnection, PGDB
 from models.provenance import Provenance
 from models.image import Image
 from models.zero_point import ZeroPoint
@@ -85,16 +86,18 @@ def test_generate_names():
         names = Object.generate_names( number=1, year=3502, formatstr="test_gen_name%Y%A", nocommit=False )
         assert names == [ "test_gen_name3502A" ]
 
-        names = Object.generate_names( number=26**3, year=3503, formatstr="test_gen_name%Y%a", nocommit=False )
+        names = Object.generate_names( number=26**3 + 26**2 + 26 + 1, year=3503,
+                                       formatstr="test_gen_name%Y%a", nocommit=False )
         assert names[0] == "test_gen_name3503a"
         assert names[25] == "test_gen_name3503z"
-        assert names[1*26 + 0] == "test_gen_name3503ba"
-        assert names[1*26 + 25] == "test_gen_name3503bz"
-        assert names[2*26 + 0] == "test_gen_name3503ca"
-        assert names[25*26 + 25] == "test_gen_name3503zz"
-        assert names[1*(26**2) + 0*26 + 0] == "test_gen_name3503baa"
-        assert names[25*(26**2) + 0*26 + 0] ==  "test_gen_name3503zaa"
-        assert names[25*(26**2) + 25*26 + 25] == "test_gen_name3503zzz"
+        assert names[1*26 + 0] == "test_gen_name3503aa"
+        assert names[1*26 + 25] == "test_gen_name3503az"
+        assert names[2*26 + 0] == "test_gen_name3503ba"
+        assert names[26*26 + 25] == "test_gen_name3503zz"
+        assert names[1*(26**2) + 1*26 + 0] == "test_gen_name3503aaa"
+        assert names[26*(26**2) + 1*26 + 0] ==  "test_gen_name3503zaa"
+        assert names[26*(26**2) + 26*26 + 25] == "test_gen_name3503zzz"
+        assert names[1*(26**3) + 1*(26**2) + 1*26 + 0] == "test_gen_name3503aaaa"
 
         names = Object.generate_names( number=1, year=3503, month=6, day=26, formatstr="test_gen_names_%Y_%m_%d" )
         assert names == [ 'test_gen_names_3503_06_26' ]
@@ -151,18 +154,30 @@ def test_generate_names_race_condition( associate_measurements_kwargs ):
     dec = -15.32714749020748
     measur = Measurements( ra=ra, dec=dec  )
 
-    def associator():
+    def associator( testsleep=None ):
         with PsycopgConnection() as conn:
-            Object.associate_measurements( [ measur ], year=2025, connection=conn, nocommit=True,
-                                           **associate_measurements_kwargs )
-            # Put a sleep here in order to trigger the race condition if
-            #   the table lock in associate_measurements is commented
-            #   out.  (I have verified that in fact the
+            # testsleep sleeps just before the commit, so that we can target the race condition
+            #   by calling two associates in a row.  Table locking should save us.
+            #   (I have verified that in fact the
             #     assert newnobj == orignobj + 1
-            #   below fails if the table lock is commented out;
-            #   there are two new objects in that case.)
-            time.sleep(1)
-            conn.commit()
+            #   below fails if the table lock is commented out; there are two new objects in that case.)
+            Object.associate_measurements( [ measur ], year=2025, connection=conn, testsleep=testsleep,
+                                           **associate_measurements_kwargs )
+
+    # ...first, let's just make sure the associator works (because it didn't for a while)
+    #    (and clean up when done)...
+    try:
+        with PGDB() as pgdb:
+            orignobj = pgdb.execute( "SELECT COUNT(*) FROM objects" )[0][0][0]
+        associator()
+        with PGDB() as pgdb:
+            nobj = pgdb.execute( "SELECT COUNT(*) FROM objects" )[0][0][0]
+            assert nobj == orignobj + 1
+    finally:
+        with PGDB() as pgdb:
+            pgdb.execute( sql.SQL( "DELETE FROM objects WHERE q3c_radial_query(ra,dec,{ra},{dec},1./3600.)" )
+                          .format( ra=ra, dec=dec ) )
+            pgdb.commit()
 
     try:
         # Count how many objects there are before we begin
@@ -174,7 +189,7 @@ def test_generate_names_race_condition( associate_measurements_kwargs ):
         # Have two different processes try to generate an object at the same time for
         #   a measurement at the same ra/dec.
 
-        p1 = Process( target=associator )
+        p1 = Process( target=associator, kwargs={'testsleep': 1} )
         p2 = Process( target=associator )
         p1.start()
         p2.start()
