@@ -10,6 +10,11 @@ seechange.Image = class extends( rkWebUtil.listener )
 
     constructor( context, info, params={} )
     {
+        if ( ! ImView.is_little_endian() ) {
+            window.alert( "This webap doesn't work on a platform that's not little-endian." );
+            return;
+        }
+
         super();
         let default_params = { 'nomeas_cutouts': false,
                                'provtag': null,
@@ -158,7 +163,8 @@ seechange.Image = class extends( rkWebUtil.listener )
             let ids = { 'sub': this.info._id, 'new': this.info.new_id, 'ref': this.info.warped_ref_id };
             for ( let name in ids ) {
                 this.imview.add_image( { "name": name,
-                                         "data_getter": this.context._image_data_getter( "image_data/" + ids[name] )
+                                         "data_getter": this.context._image_data_getter( "image_data/imgid=" +
+                                                                                         ids[name] )
                                        } );
             }
             this.imview.render_image( false );
@@ -172,7 +178,8 @@ seechange.Image = class extends( rkWebUtil.listener )
         else {
             this.imview = new ImView( { 'parent_div': this.imview_div } );
             this.imview.add_image( { "name": "image",
-                                     "data_getter": this.context._image_data_getter( "image_data/" + this.info._id )
+                                     "data_getter": this.context._image_data_getter( "image_data/imgid=" +
+                                                                                     this.info._id )
                                    } );
             this.infoview = this.show_info_view( this.info, 'image' );
         }

@@ -2596,6 +2596,11 @@ class DataStore:
                               self.warped_provs['notwarped'],
                               self.warped_provs['sources'] ]:
                     prov.insert_if_needed( pgdb=pgdb )
+                if ( self._provtag is not None ):
+                    ProvenanceTag.addtag( self._provtag, [ self.warped_provs['warped'],
+                                                           self.warped_provs['notwarped'],
+                                                           self.warped_provs['sources'] ],
+                                          add_missing_processes_to_provtag=True, pgdb=pgdb )
             for att in products_to_save:
                 obj = getattr( self, att, None )
                 if obj is None:

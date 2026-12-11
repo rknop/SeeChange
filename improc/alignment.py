@@ -670,8 +670,8 @@ class ImageAligner:
                                                                             psf=source_psf )
 
             prov = Provenance(
-                code_version_id=Provenance.get_code_version( process='extraction' ).id,
-                process='extraction',
+                code_version_id=Provenance.get_code_version( process='alignment.extraction' ).id,
+                process='alignment.extraction',
                 parameters=extractor.pars.get_critical_pars(),
                 upstreams=[ warped_prov ],
             )
@@ -742,29 +742,29 @@ class ImageAligner:
                                   upstreams=upstrprovs
                                  )
         notwarped_prov = Provenance( code_verson_id=code_version.id,
-                                     process='alignment',
+                                     process='alignment.nowarp',
                                      parameters={ 'alignment': 'just bgsub' },
                                      upstreams=upstrprovs
                                     )
         tmp_extractor = Detector()
         tmp_extractor.pars.override( source_sources_prov.parameters, ignore_addons=True )
-        code_version = Provenance.get_code_version( process='extraction' )
+        code_version = Provenance.get_code_version( process='alignment.extraction' )
         warped_sources_prov = Provenance( code_version_id=code_version.id,
-                                          process='extraction',
+                                          process='alignment.extraction',
                                           parameters=tmp_extractor.pars.get_critical_pars(),
                                           upstreams=[ warped_prov ]
                                          )
         tmp_astrometor = AstroCalibrator()
-        code_version = Provenance.get_code_version( process='astrocal' )
+        code_version = Provenance.get_code_version( process='alignment.astrocal' )
         warped_wcs_prov = Provenance( code_version_id=code_version.id,
-                                      process='astrocal',
+                                      process='alignment.astrocal',
                                       parameters=tmp_astrometor.pars.get_critical_pars(),
                                       upstreams=[ warped_sources_prov ]
                                      )
         tmp_photometor = PhotCalibrator()
-        code_version = Provenance.get_code_version( process='photocal' )
+        code_version = Provenance.get_code_version( process='alignment.photocal' )
         warped_zp_prov = Provenance( code_version_id=code_version.id,
-                                     process='photocal',
+                                     process='alignment.photocal',
                                      paramters=tmp_photometor.pars.get_critical_pars(),
                                      upstreams=[ warped_wcs_prov ]
                                     )

@@ -34,6 +34,7 @@ from models.enums_and_bitflags import ImageTypeConverter
 from models.base import PsycopgConnection, PGDB, FileOnDiskMixin
 from models.object import Object
 from models.image import Image
+from models.background import Background
 from models.measurements import Measurements
 from models.deepscore import DeepScoreSet
 from models.fakeset import FakeSet, FakeAnalysis
@@ -744,77 +745,140 @@ class ImageInfo( BaseView ):
 # ======================================================================
 
 class ImageData( BaseView ):
-    def do_the_things( self, exporimid, provtag=None, sectionid=None, sub=0 ):
-        if sectionid is None:
-            q = sql.SQL( "SELECT * FROM images WHERE _id={imgid}" ).format( imgid=exporimid )
+    def do_the_things( self, argstr=None ):
+        data = self.argstr_to_args( argstr, { 'expid': None,
+                                              'imgid': None,
+                                              'section_id': None,
+                                              'provtag': None,
+                                              'sub': 0,
+                                              'bgsub': 0,
+                                              'idissub': 0
+                                             } )
+        app.logger.debug( f"ImageData called with data={data}" )
+        # Consistency checks
+        if data['sub'] and ( ( data['expid'] is not None ) or not data['idissub'] ) and ( data['provtag'] is None ):
+            return "imagedata : asking for sub image while giving expid or newid requires a provtag", 422
+        if data['bgsub'] and ( not data['sub'] ) and ( data['provtag'] is None ):
+            return "imagedata : bgsub requires provtag", 422
+        if ( data['imgid'] is None ) == ( data['expid'] is None ):
+            return "imagedata : must specify exactly one of expid or imgid", 422
+        if ( data['expid'] is not None ) and ( data['section_id'] is None ):
+            return "imagedata : expid requires section_id", 422
 
-        else:
-            q = sql.SQL( textwrap.dedent(
-                """\
-                SELECT {t}.*
-                FROM images i
-                INNER JOIN provenance_tags t ON i.provenance_id=t.provenance_id AND t.tag={provtag}
-                """
-            ) ).format( provtag=provtag, t=sql.Identifier('sub' if sub else 'i') )
-            if sub and ( sectionid is not None ):
-                q += sql.SQL( textwrap.dedent(
+        bgq = None
+        subjoinmess = sql.SQL( textwrap.dedent(
+            """\
+            INNER JOIN source_lists s ON i._id=s.image_id
+            INNER JOIN world_coordinates w ON s._id=w.sources_id
+            INNER JOIN zero_points z ON w._id=z.wcs_id
+            INNER JOIN image_subtraction_components isc ON z._id=isc.new_zp_id
+            INNER JOIN images sub ON sub._id=isc.image_id
+            INNER JOIN provenance_tags t ON sub.provenance_id=t.provenance_id"""
+        ) )
+        bgqstart = sql.SQL( textwrap.dedent(
+            """\
+            SELECT b.*
+            FROM images i
+            INNER JOIN source_lists s ON i._id=s.image_id
+            INNER JOIN backgrounds b ON s._id=b.sources_id
+            INNER JOIN provenance_tags t ON s.provenance_id=t.provenance_id"""
+        ) )
+
+        if data['expid'] is not None:
+            if data['sub']:
+                q = sql.SQL( textwrap.dedent(
                     """\
-                    INNER JOIN (
-                       SELECT s._id, s.image_id
-                       FROM source_lists s
-                       INNER JOIN provenance_tags t ON s.provenance_id=t.provenance_id AND t.tag={provtag}
-                    ) s ON s.image_id=i._id
-                    INNER JOIN (
-                       SELECT w._id, w.sources_id
-                       FROM world_coordinates w
-                       INNER JOIN provenance_tags t ON w.provenance_id=t.provenance_id AND t.tag={provtag}
-                    ) w ON w.sources_id=s._id
-                    INNER JOIN (
-                       SELECT z._id, z.wcs_id
-                       FROM zero_points z
-                       INNER JOIN provenance_tags t ON z.provenance_id=t.provenance_id AND t.tag={provtag}
-                    ) z ON z.wcs_id=w._id
-                    INNER JOIN (
-                       SELECT i._id, i.filepath, isc.new_zp_id AS newzpid
-                       FROM images i
-                       INNER JOIN image_subtraction_components isc ON i._id=isc.image_id
-                       INNER JOIN provenance_tags t ON i.provenance_id=t.provenance_id AND t.tag={provtag}
-                    ) sub ON sub.newzpid=z._id
+                    SELECT sub.*
+                    FROM images i
+                    {subjoinmess}
+                    WHERE i.exposure_id={expid}
+                      AND i.section_id={secid}
+                      AND t.tag={provtag}
                     """
-                ) ).format( expid=exporimid, secid=sectionid, provtag=provtag )
-            q += sql.SQL( textwrap.dedent(
-                """\
-                WHERE i.exposure_id={expid} AND i.section_id={secid}
-                """
-            ) ).format( expid=exporimid, secid=sectionid )
+                ) ).format( expid=data['expid'], secid=data['section_id'], provtag=data['provtag'],
+                            subjoinmess=subjoinmess )
+            else:
+                q = sql.SQL( "SELECT * FROM images WHERE exposure_id={expid} AND section_id={secid}"
+                            ).format( expid=data['expid'], secid=data['section_id'] )
+                if data['bgsub']:
+                    bgq = sql.SQL( textwrap.dedent(
+                        """\
+                        {bgqstart}
+                        WHERE i.exposure_id={expid}
+                          AND i.section_id={secid}
+                          AND t.tag={provtag}
+                        """
+                    ) ).format( expid=data['expid'], secid=data['section_id'], provtag=data['provtag'],
+                                bgqstart=bgqstart )
+        else:
+            if data['sub']:
+                if data['idissub']:
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT sub.*
+                        FROM images i
+                        {subjoinmess}
+                        WHERE i._id={imgid}
+                          AND t.tag={provtag}
+                        """
+                    ) ).format( imgid=data['imgid'], provtag=data['provtag'], subjoinmess=subjoinmess )
+                else:
+                    # This is kinda gratuitous.  Could just have asked for the subid with sub=0
+                    # But, whatevs.
+                    q = sql.SQL( "SELECT * FROM images WHERE _id={imgid}" ).format( imgid=data['imgid'] )
+            else:
+                q = sql.SQL( "SELECT * FROM images WHERE _id={imgid}" ).format( imgid=data['imgid'] )
+                if data['bgsub']:
+                    bgq = sql.SQL( textwrap.dedent(
+                        """\
+                        {bgqstart}
+                        WHERE i._id={imgid}
+                          AND t.tag={provtag}
+                        """
+                    ) ).format( imgid=data['imgid'], provtag=data['provtag'], bgqstart=bgqstart )
 
         with PGDB( dictcursor=True ) as pgdb:
+            app.logger.debug( f"Loading image with query:\n{q.as_string()}" )
             rows = pgdb.execute( q )
+            imorsub = f"subtraction from provtag {data['provtag']}" if ( data['sub'] ) else "image"
+            spec = ( f"id {data['imgid']}" if data['imgid'] is not None
+                     else f"exposure {data['expid']} section {data['section_id']}" )
             if len(rows) > 1:
-                imorsub = ( "image" if ( ( sectionid is None ) or ( not sub ) )
-                            else f"subtraction from provtag {provtag}" )
-                return ( f"Database corruption: found more than one {imorsub} with "
-                         f"{f'id {exporimid}' if sectionid is None else f'exposure {exporimid} seciton {sectionid}'}"
-                        ), 422
-            imgobj = Image.create( **(rows[0]) ) if len(rows) > 0 else None
+                return f"Database corruption: found more than one {imorsub} with {spec}", 422
+            if len(rows) == 0:
+                return f"Failed to find {imorsub} with {spec}", 422
 
-        if imgobj is None:
-            if sectionid is None:
-                return f"Failed to find image with id {exporimid}", 422
-            else:
-                return f"No {'subtraction' if sub else 'image'} for exposure {exporimid} section {sectionid}", 422
+            imgobj = Image.create( **(rows[0]) )
+            imgdata = imgobj.data
+            app.logger.debug( f"Got data with shape {imgdata.shape}, mean {numpy.nanmean(imgdata):.1f}, "
+                              f"stdev {numpy.nanstd(imgdata):.1f} from image {imgobj.id} ({imgobj.filepath})" )
 
-        else:
-            # Seechange webap standard is little-endian
-            data = imgobj.data.astype( "<f4" )
-            barf = bytearray( 4 * data.shape[0] * data.shape[1] + 4 )
-            barf[0] = data.shape[0] % 256
-            barf[1] = data.shape[0] // 256
-            barf[2] = data.shape[1] % 256
-            barf[3] = data.shape[1] // 256
-            barf[4:] = data.data
-            app.logger.debug( f"Returning {len(barf)-4} bytes for a {data.shape[0]}×{data.shape[1]} image" )
-            return bytes(barf)
+            # Never subtraction backgrounds for difference images
+            if ( ( imgobj.type not in ( 'Diff', 'ComDiff', 'DiffWarped', 'ComDiffWarped', 'ExternComDiff' ) )
+                 and ( bgq is not None )
+                ):
+                rows = pgdb.execute( bgq )
+                if len(rows) > 1:
+                    return ( f"Database corruption: found more than one bg in provtag {data['provtag']} "
+                             f"for {imorsub} with {spec}" ), 422
+                if len(rows) == 0:
+                    return f"Failed to find bg in provtag {data['provtag']} for {imorsub} with {spec}", 422
+
+                bgobj = Background.create( **(rows[0]) )
+                imgdata = bgobj.subtract_me( imgdata )
+                app.logger.debug( f"Subtracted background {bgobj.id} from image data; now "
+                                  f"mean is {numpy.nanmean(imgdata):.1f}, stdev is {numpy.nanstd(imgdata):.1f}" )
+
+        # Seechange webap standard is little-endian
+        imgdata = imgdata.astype( "<f4" )
+        barf = bytearray( 4 * imgdata.shape[0] * imgdata.shape[1] + 4 )
+        barf[0] = imgdata.shape[0] % 256
+        barf[1] = imgdata.shape[0] // 256
+        barf[2] = imgdata.shape[1] % 256
+        barf[3] = imgdata.shape[1] // 256
+        barf[4:] = imgdata.data
+        app.logger.debug( f"Returning {len(barf)-4} bytes for a {imgdata.shape[0]}×{imgdata.shape[1]} image" )
+        return bytes(barf)
 
 
 # ======================================================================
@@ -832,7 +896,7 @@ class PngCutoutsForSubImage( BaseView ):
                               f"missing-measurements)" )
         else:
             app.logger.debug( f"Looking for cutouts from exposure {exporsubid} ({'with' if nomeas else 'without'} "
-                              f"missing-measurements)" )
+                             f"missing-measurements)" )
 
         with PGDB( dictcursor=True ) as pgdb:
             # Figure out the subids, zeropoints, backgrounds, and apertures we need
@@ -1408,7 +1472,9 @@ app.logger.setLevel( "DEBUG" )
 cfg = Config.get()
 if not cfg.value( "webap.verbose", True ):
     app.logger.setLevel( "INFO" )
-app.logger.debug( "Set log level to DEBUG" )
+    app.logger.info( "Set log level to INFO" )
+else:
+    app.logger.info( "Set log level to DEBUG" )
 
 
 # Regular flask setup
@@ -1479,9 +1545,7 @@ urls = {
     "/images/<provenancetag>": Images,
     "/images/<provenancetag>/<path:argstr>": Images,
     "/image_info/<imgid>": ImageInfo,
-    "/image_data/<exporimid>": ImageData,
-    "/image_data/<exporimid>/<provtag>/<sectionid>": ImageData,
-    "/image_data/<exporimid>/<provtag>/<sectionid>/<int:sub>": ImageData,
+    "/image_data/<path:argstr>": ImageData,
     "/png_cutouts_for_sub_image/<exporsubid>/<provtag>/<int:issubid>/<int:nomeas>": PngCutoutsForSubImage,
     "/png_cutouts_for_sub_image/<exporsubid>/<provtag>/<int:issubid>/<int:nomeas>/<int:limit>": PngCutoutsForSubImage,
     ( "/png_cutouts_for_sub_image/<exporsubid>/<provtag>/<int:issubid>/<int:nomeas>/"

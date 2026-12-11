@@ -91,6 +91,7 @@ seechange.Lightcurve = class
 
         let defaultparams = {
             // clipsize is only used for diaforcedphot; for measurements, the clips pre-exist
+            "provtag": null,
             "clipsize": 41,
             "oversamp": 3,
             "zscale_new_contrast": 0.1,
@@ -298,8 +299,33 @@ seechange.Lightcurve = class
                                     'display_name_in_image_selector': false,
                                     'show_copy_zoom_button': true,
                                     'copy_zoom_checked_default': true,
+                                    'show_copy_stretch_button': true,
+                                    'copy_stretch_checked_default': true,
                                     'group_change_callback': (group) => { self.imview_group_change( group.name ) }
                                   } );
+
+        for ( let i=0 ; i < this.data.mjd.length ; ++i ) {
+            let photid = this.data[ this.idfield ][i];
+            let displayname = "MJD " + this.data.mjd[i].toFixed(4) + " - " + this.data.filter[i];
+            let group = this.imview.add_group( { 'name': photid, 'displayname': displayname }, false, true );
+            let ids = { 'sub': this.data.subid[i], 'new': this.data.newid[i], 'ref': this.data.warpedrefid[i] };
+            for ( let name in ids ) {
+                let getter = this.context._image_data_getter( "image_data/imgid=" + ids[name] +
+                                                              "/bgsub=1/provtag=" + this.provtag );
+                let imgname = group.add_image( { 'name': name,
+                                                 'data_getter': getter,
+                                                 'start_with_group_zoom': true,
+                                                 'start_with_group_stretch': true
+                                               } );
+                group.images[imgname].add_regionset( { "name": photid + "-" + name,
+                                                       "stroke": "#c00000",
+                                                       "shape": "box",
+                                                       "size": 5,
+                                                       "x": [ this.data.x[i] ],
+                                                       "y": [ this.data.y[i] ]
+                                                     } );
+            }
+        }
     }
 
     update_datasets()
@@ -335,34 +361,8 @@ seechange.Lightcurve = class
         let dex = this.datadex[ photid ];
         let displayname = "MJD " + this.data.mjd[dex].toFixed(4) + " - " + this.data.filter[dex];
         let group = this.imview.add_group( { 'name': photid, 'displayname': displayname }, false, true );
-
-        if ( ! this.imview.has_image( which, group ) ) {
-            let imgid = null;
-            if      ( which == "new" ) imgid = this.data.newid[ dex ];
-            else if ( which == "ref" ) imgid = this.data.warpedrefid[ dex ];
-            else                       imgid = this.data.subid[ dex ];
-            if ( imgid == null ) {
-                // TODO IMVIEW ERROR MESSAGE
-                window.alert( "Requested image doesn't exist." )
-                return;
-            }
-            else {
-                let getter = this.context._image_data_getter( "image_data/" + imgid );
-                this.imview.add_image( { 'name': which, 'data_getter': getter }, true, group );
-                this.imview.current_image.add_regionset( { "name": photid + "-" + which,
-                                                           "stroke": "#c00000",
-                                                           "shape": "box",
-                                                           "size": 5,
-                                                           "x": [ this.data.x[dex] ],
-                                                           "y": [ this.data.y[dex] ]
-                                                         } );
-                this.imview.render_image();
-            }
-        }
-        else {
-            this.imview.set_current_image( group, which, true );
-            this.imview.render_image();
-        }
+        this.imview.set_current_image( group, which, true );
+        this.imview.render_image();
     }
 
     click_on_svgplot( info )

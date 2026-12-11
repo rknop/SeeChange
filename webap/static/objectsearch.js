@@ -145,6 +145,10 @@ seechange.ObjectSearch = class
                                             'maxn', null,
                                             { 'maxn': "# detections max to min",
                                               'minn': "# detections min to max",
+                                              'minra': "RA min to max",
+                                              'maxra': "RA max to min",
+                                              'mindec': "Dec min to max",
+                                              'maxdec': "Dec max to min",
                                               'minminmjd': "earliest MJD min to max",
                                               'maxminmjd': "earliest MJD max to min",
                                               'minmaxmjd': "latest MJD min to max",
@@ -270,7 +274,7 @@ seechange.ObjectSearch = class
     {
         let ltcv = this.objectlightcurves[ data.provtag ]?.[ data.objid ];
         if ( ltcv === undefined ) {
-            ltcv = new seechange.Lightcurve( this.context, data, {}, false );
+            ltcv = new seechange.Lightcurve( this.context, data, { 'provtag': data.provtag }, false );
             if ( ! this.objectlightcurves.hasOwnProperty( data.provtag ) ) {
                 this.objectlightcurves[ data.provtag ] = {}
             }

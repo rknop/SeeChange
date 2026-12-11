@@ -80,6 +80,16 @@ class CodeVersion(Base, UUIDMixin):
         'alerting': (0,1,0),
         'fakeinjection' : (0,2,0),
 
+        # alignment really should be in the block above, but because we
+        #   designed the pipeline not to save warped refs, and then
+        #   bolted saving on later, it's now kind of a mess.  Because
+        #   the alignments won't be upstreams of the subtractions (I
+        #   don't think), then if the alignment version change, the
+        #   subtraction version should probably change too.  Will all be
+        #   fixed if the massive "workflow" branch ever gets merged.
+        'alignment' : (0,5,0),
+        'alignment.nowarp': (0,5,0),
+
         # Other processes of associated pipelines
         'referencing' : (0,10,0),
         'coaddition' : (0,9,0),
@@ -91,12 +101,9 @@ class CodeVersion(Base, UUIDMixin):
         'Image.trim.zp': (0,1,0),
         'diaforcedphot': (0,3,0),
 
-        # The next couple are processes whose direct data products
-        #   are not saved to the database.  If their versions change,
-        #   then probably the subtraction, and maybe the coadd,
-        #   version should change too, as changes in these processes
-        #   will affect both subtraction and coadd.
-        'alignment' : (0,5,0),
+        # ...this is done internally in e.g. zogy.  If the inpaiting
+        #   version changes, then the subtraction version should
+        #   probably change too.
         'inpainting' : (0,2,0),
 
         # These are processes for downloading stuff
@@ -114,6 +121,11 @@ class CodeVersion(Base, UUIDMixin):
         'test_extra_process': (0,1,0),
         'copy': (0,1,0),
     }
+
+    # HACK ALERT : a few additional processes that should be the same as a different one
+    CODE_VERSION_DICT[ 'alignment.extraction' ] = CODE_VERSION_DICT[ 'extraction' ]
+    CODE_VERSION_DICT[ 'alignment.astrocal' ] = CODE_VERSION_DICT[ 'astrocal' ]
+    CODE_VERSION_DICT[ 'alignment.photocal' ] = CODE_VERSION_DICT[ 'photocal' ]
 
     _code_version_cache = None
 

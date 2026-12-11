@@ -1003,20 +1003,23 @@ def sim_lightcurve_image_datastore_maker_factory( sim_lightcurve_image_parameter
     def maker( image ):
         ds = DataStore( image )
         pipparams = copy.deepcopy( sim_lightcurve_pipeline_parameters )
-        # The psf is the same as the reference psf, so pass that to avoid running psfex again.
-        # (We also then need to pass input_psf to extractor.run.)
-        pipparams['extraction'].update( { 'measure_psf': False } )
+        # # The psf is the same as the reference psf, so pass that to avoid running psfex again.
+        # # (We also then need to pass input_psf to extractor.run.)
+        # pipparams['extraction'].update( { 'measure_psf': False } )
+        # NO!!!!!!  Don't do that!  That changes the provenance, which means
+        #   our sim_lightcurve provenance tag doesn't have all the right things.
         pip = Pipeline( **pipparams )
-        # ....gah.  Because of our whole subconfigs business, we have to fix this now.
-        # Never do this in real code.  This kind of post-hoc parameter editing is
-        # a recipe for trouble; I know it works here because of the internals of the code,
-        # but will probably regret having said that later.
-        pip.extractor.pars.subconfigs['subconfigs']['extragalactic']['measure_psf'] = False
+        # # ....gah.  Because of our whole subconfigs business, we have to fix this now.
+        # # Never do this in real code.  This kind of post-hoc parameter editing is
+        # # a recipe for trouble; I know it works here because of the internals of the code,
+        # # but will probably regret having said that later.
+        # pip.extractor.pars.subconfigs['subconfigs']['extragalactic']['measure_psf'] = False
         ds.prov_tree = pip.make_provenance_tree( ds, no_provtag=True, ok_no_ref_prov=True )
 
-        ds = pip.extractor.run( ds, input_psf=refds.psf )
-        # Fix the psf sources_id now that we have a sources
-        ds.psf.sources_id = ds.sources.id
+        ds = pip.extractor.run( ds )
+        # ds = pip.extractor.run( ds, input_psf=refds.psf )
+        # # Fix the psf sources_id now that we have a sources
+        # ds.psf.sources_id = ds.sources.id
 
         # The WCS is the same as the reference image wcs
         # Make a fake WCS, because these sources are simulated so don't match the sky
