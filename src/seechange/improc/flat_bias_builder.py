@@ -29,7 +29,7 @@ from seechange.pipeline.parameters import Parameters
 from seechange.util.logger import SCLogger
 from seechange.util.config import Config
 from seechange.util.util import listify
-import util.fits
+import seechange.util.fits
 
 
 # THOUGHT REQUIRED

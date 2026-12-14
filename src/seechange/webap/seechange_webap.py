@@ -1495,8 +1495,8 @@ app.config.from_mapping(
 server_session = flask_session.Session( app )
 
 # Import and configure the auth subapp
-sys.path.insert( 0, pathlib.Path(__name__).resolve().parent )
-import rkauth_flask
+# sys.path.insert( 0, pathlib.Path(__name__).resolve().parent )
+import rkwebutil.rkauth_flask
 import conductor
 # import ltcv
 

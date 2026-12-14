@@ -30,7 +30,6 @@ from psycopg import sql
 import sqlalchemy as sa
 import sqlalchemy.dialects.postgresql
 from sqlalchemy import func, orm
-from sqlalchemy.orm import sessionmaker, declarative_base
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.ext.hybrid import hybrid_method, hybrid_property
 from sqlalchemy.dialects.postgresql import UUID as sqlUUID

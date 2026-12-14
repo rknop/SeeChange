@@ -1,0 +1,27 @@
+# Gotta include enough of .git for setuptools-scm to work
+/.git
+~/.git/HEAD
+~/.git/refs
+~/.git/packed-refs
+~/.git/objects
+
+/.dockerignore
+/.github
+/.gitignore
+/.readthedocs.yaml
+/.ruff_cache
+/.venv
+/devshell
+/docs
+/docker
+/README.md
+/spin
+/surveys
+/tests
+/tools
+/venv
+
+**/*~
+**/*.pyc
+**/__pycache__
+

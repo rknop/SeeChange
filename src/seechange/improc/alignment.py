@@ -137,7 +137,7 @@ class ParsImageAligner(Parameters):
 
 class ImageAligner:
     # TODO needs to be moved to pipeline.  Needs to be updated for workflow refactor.
-    
+
     _pars_class = ParsImageAligner
     _process_name = 'alignment'    # Will also go into CODE_VERSION_DICT as 4 other things
     _process_version = (0, 5, 0)
