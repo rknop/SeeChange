@@ -148,6 +148,7 @@ class ParsPreprocessor( Parameters ):
 class Preprocessor( ProcessObject ):
     _pars_class = ParsPreprocessor
     _process_name = 'preprocessing'
+    _process_version = (0, 12, 0)
 
     def __init__(self, pgdb=None, **kwargs):
         """Create a preprocessor.
@@ -196,15 +197,12 @@ class Preprocessor( ProcessObject ):
         return string_to_bitflag( strng, image_preprocessing_inverse )
 
 
-    def run( self, pipeline ):
+    def run( self ):
         """Run preprocessing.
 
-        Sets pipeline.products['image'] and also returns the value it set.
+        Sets self.pipeline.products['image'] and also returns the value it set.
 
         """
-
-        if not isinstance( pipeline, Pipeline ):
-            raise TypeError( f"pipeline needs to be a Pipeline, not a {type(pipeline)}" )
 
         self.has_recalculated = False
 
@@ -212,15 +210,15 @@ class Preprocessor( ProcessObject ):
         made_flags = False
         try:
             t_start = time.perf_counter()
-            if pipeline.track_memory:
+            if self.pipeline.track_memory:
                 import tracemalloc
                 tracemalloc.reset_peak()
 
-            if not ( hasattr( pipeline, "preprocparam" ) and hasattr( pipeline, "raw_image" ) ):
-                raise ValueError( "Preprocessor can't run, the passed pipeline needs to have both "
+            if not ( hasattr( self.pipeline, "preprocparam" ) and hasattr( self.pipeline, "raw_image" ) ):
+                raise ValueError( "Preprocessor can't run, the passed self.pipeline needs to have both "
                                   "preprocparam and raw_image." )
 
-            self.instrument = pipeline.raw_image.instrument_object
+            self.instrument = self.pipeline.get_product['raw_image'].instrument_object
 
             # check that all required steps can be done (or have been done) by the instrument:
             known_steps = self.instrument.preprocessing_steps_available
@@ -235,19 +233,19 @@ class Preprocessor( ProcessObject ):
                 )
 
             # get the provenance for this step, using the current parameters:
-            prov = pipeline.provenances[ self.process_name ]
+            prov = self.pipeline.provenances[ self.process_name ]
 
             # check if the image already exists in memory or in the database:
-            image = pipeline.get_product( 'image' )
+            image = self.pipeline.get_product( 'image' )
             if image is not None:
                 if not isinstance( image, Image ):
-                    raise TypeError( f"pipeline.image needs to be an Image, not a {type(image)}" )
+                    raise TypeError( f"self.pipeline.image needs to be an Image, not a {type(image)}" )
                 return image
 
             # We didn't find an image, so we have to make it
-            raw_image = pipeline.get_product( 'raw_image' )
+            raw_image = self.pipeline.get_product( 'raw_image' )
             if not isinstance( image, Image ):
-                raise TypeError( f"pipeline.raw_image needs to be an Image, not a {type(raw_image)}" )
+                raise TypeError( f"self.pipeline.raw_image needs to be an Image, not a {type(raw_image)}" )
 
             image = Image.copy_image( raw_image, no_copy_data=True )
             image.provenance_id = prov.id
@@ -318,10 +316,10 @@ class Preprocessor( ProcessObject ):
                 upstreams = list( set( [ u for u in upstreams if u is not None ] ) )
                 calibsetprov = CalibratorSet.generate_provenance( self.instrument, 'secure_calibrators',
                                                                   upstreams, do_not_insert=True )
-                calibset = CalibratorSet.find_calibset( self.instrument, pipeline.raw_image.mjd,
+                calibset = CalibratorSet.find_calibset( self.instrument, self.pipeline.raw_image.mjd,
                                                         provenance_id=calibsetprov.id,
-                                                        band=pipeline.raw_image.filter,
-                                                        section_id=pipeline.raw_image.section_id )
+                                                        band=self.pipeline.raw_image.filter,
+                                                        section_id=self.pipeline.raw_image.section_id )
                 if calibset is None:
                     raise RuntimeError( "Failed to find calibset for preprocessing." )
 
@@ -486,19 +484,19 @@ class Preprocessor( ProcessObject ):
             SCLogger.debug( f"Done preprocessing {pathlib.Path(image.filepath).name}" )
 
             if image._upstream_bitflag is None:
-                image._upstream_bitflag = pipeline.products['raw_image'].bitflag
+                image._upstream_bitflag = self.pipeline.products['raw_image'].bitflag
 
-            pipeline.set_product( 'image', image )
+            self.pipeline.set_product( 'image', image )
 
-            if pipeline.trac_runtimes:
-                pipeline.runtimes['preprocessing'] = time.perf_counter() - t_start
-            if pipeline.track_memory:
+            if self.pipeline.trac_runtimes:
+                self.pipeline.runtimes['preprocessing'] = time.perf_counter() - t_start
+            if self.pipeline.track_memory:
                 import tracemalloc
-                pipeline.memory_usages['preprocessing'] = tracemalloc.get_traced_memory()[1] / 1024 ** 2  # in MB
+                self.pipeline.memory_usages['preprocessing'] = tracemalloc.get_traced_memory()[1] / 1024 ** 2  # in MB
 
             return image
 
         except Exception as e:
             SCLogger.exception( f"Exception in Preprocessor.run: {e}" )
-            pipeline.exceptions.append( e )
+            self.pipeline.exceptions.append( e )
             raise

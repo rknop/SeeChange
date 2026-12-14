@@ -109,6 +109,7 @@ class ParsPhotCalibrator(Parameters):
 class PhotCalibrator( ProcessObject ):
     _pars_class = ParsPhotCalibrator
     _process_name = 'photocal'
+    _process_version = (0, 3, 0)
 
     def __init__(self, **kwargs):
         super().__init__( **kwargs )

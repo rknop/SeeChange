@@ -13,7 +13,7 @@ from sqlalchemy.schema import CheckConstraint
 
 from astropy.io import fits
 
-from models.base import Base, SmartSession, SeeChangeBase, UUIDMixin, FileOnDiskMixin, HasBitFlagBadness
+from models.base import Base, PGDB, SeeChangeBase, UUIDMixin, FileOnDiskMixin, HasBitFlagBadness
 from models.enums_and_bitflags import PSFFormatConverter, psf_badness_inverse
 from models.image import Image
 from models.source_list import SourceList
@@ -357,11 +357,11 @@ class PSF(Base, UUIDMixin, FileOnDiskMixin, HasBitFlagBadness):
             if filename_is_absolute:
                 raise ValueError( "filename_is_absolute requires a non-None filename" )
             if ( sources is None ) or ( image is None ):
-                with SmartSession() as session:
+                with PGDB() as pgdb:
                     if sources is None:
-                        sources = SourceList.get_by_id( self.sources_id, session=session )
+                        sources = SourceList.get_by_id( self.sources_id, pgdb=pgdb )
                     if ( sources is not None ) and ( image is None ):
-                        image = Image.get_by_id( sources.image_id, session=session )
+                        image = Image.get_by_id( sources.image_id, pgdb=pgdb )
                 if ( sources is None ) or ( image is None ):
                     raise RuntimeError( "Can't invent PSF filepath; can't find either the corresponding "
                                         "SourceList or the corresponding Image." )

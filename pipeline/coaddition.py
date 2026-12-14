@@ -11,7 +11,7 @@ from psycopg import sql
 
 import sep
 
-from models.base import SmartSession, PGDB, FileOnDiskMixin
+from models.base import PGDB, FileOnDiskMixin
 from models.enums_and_bitflags import BitFlagConverter
 from models.provenance import Provenance, CodeVersion
 from models.image import Image
@@ -857,8 +857,8 @@ class Coadder:
             If None, the code version will be dtermined automatically
             using Provenance.get_code_version()
 
-          pgdb: PGDB, psycopg.Connection, psycopg.Cursor, sa Session, or None
-            Databse connectionh.  Will open and clopse a new one if not given.
+          pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or None
+            Databse connection.  Will open and clopse a new one if not given.
             Warning : commits.
 
         """
@@ -866,14 +866,14 @@ class Coadder:
         # Figure out all upstream provenances
         if upstream_provs is None:
             provids = set( d.get_zp().provenance_id for d in data_store_list )
-            upstream_provs = Provenance.get_batch( provids, session=pgdb )
+            upstream_provs = Provenance.get_batch( provids, pgdb=pgdb )
             if len( upstream_provs ) != len( provids ):
                 raise RuntimeError( "Coadder didn't find all the expected upstream provenances!" )
 
         if code_version_id is None:
-            code_version = Provenance.get_code_version( process='coaddition', session=pgdb )
+            code_version = Provenance.get_code_version( process='coaddition', pgdb=pgdb )
         else:
-            code_version = CodeVersion.get_by_id( code_version_id, session=pgdb )
+            code_version = CodeVersion.get_by_id( code_version_id, pgdb=pgdb )
 
         coadd_provenance = Provenance(
             code_version_id=code_version.id,
@@ -881,7 +881,7 @@ class Coadder:
             upstreams=upstream_provs,
             process='coaddition',
         )
-        coadd_provenance.insert_if_needed( session=pgdb )
+        coadd_provenance.insert_if_needed( pgdb=pgdb )
 
         return coadd_provenance, code_version
 
@@ -1233,9 +1233,7 @@ class CoaddPipeline:
         if always_build:
             coadd_image = None
         else:
-            with SmartSession() as dbsession:
-                coadd_image = Image.get_coadd_from_components( [ d.zp for d in data_store_list ],
-                                                               coadd_prov, session=dbsession)
+            coadd_image = Image.get_coadd_from_components( [ d.zp for d in data_store_list ], coadd_prov )
 
         if coadd_image is not None:
             self.datastore.image = coadd_image

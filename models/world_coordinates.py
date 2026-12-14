@@ -14,7 +14,7 @@ from astropy.wcs import WCS
 from astropy.io import fits
 from astropy.wcs import utils
 
-from models.base import ( Base, SeeChangeBase, SmartSession, PGDB, HasProvenance,
+from models.base import ( Base, SeeChangeBase, PGDB, HasProvenance,
                           UUIDMixin, HasBitFlagBadness, FileOnDiskMixin, SpatiallyIndexed, FourCornersWithGood )
 from models.enums_and_bitflags import catalog_match_badness_inverse
 from models.image import Image
@@ -231,14 +231,19 @@ class WorldCoordinates(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, HasBitFl
         # if not, generate one
         else:
             if image is None:
-                with SmartSession() as session:
-                    image = ( session.query( Image )
-                              .join( SourceList, SourceList.image_id==Image._id )
-                              .filter( SourceList._id==self.sources_id )
-                             ).first()
-                if image is None:
-                    raise RuntimeError( "Can't invent WorldCoordinates filepath; can't find corresponding image." )
-
+                with PGDB() as pgdb:
+                    rows = pgdb.execute( sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT i.*
+                        FROM images i
+                        INNER JOIN source_lists s ON s.image_id=i._id
+                        WHERE s._id={sourcesid}
+                        """
+                    ) ).format( sourcesid=self.sources_id ) )
+                    if len(rows) == 0:
+                        raise RuntimeError( "Can't invent WorldCoordinates filepath; can't find corresponding image." )
+                    else:
+                        image = Image.create( **(rows[0]) )
 
             self.filepath = image.filepath if image.filepath is not None else image.invent_filepath()
             self.filepath += f'.wcs_{self.provenance_id[:6]}.txt'

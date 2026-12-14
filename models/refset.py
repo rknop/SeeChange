@@ -31,8 +31,7 @@ class RefSet(Base, UUIDMixin, HasProvenance):
     )
 
     @classmethod
-    def get_by_name( cls, name, pgdb=None, session=None ):
-        pgdb = pgdb if pgdb is not None else session
+    def get_by_name( cls, name, pgdb=None ):
         with PGDB( pgdb, dictcursor=True ) as pgdb:
             rows = pgdb.execute( sql.SQL( "SELECT * FROM refsets WHERE name={name}" ).format( name=name ) )
             if len(rows) == 0:

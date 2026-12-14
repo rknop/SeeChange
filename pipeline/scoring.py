@@ -49,7 +49,12 @@ class ParsScorer(Parameters):
 
 
 class Scorer:
+    _pars_class = ParsScorer
+    _process_name = "scoring"
+    _process_version = (0, 2, 0)
+    
     def __init__(self, **kwargs):
+        raise NotImplementedError( "Needs to be updated for workflow branch" )
         self.config = Config.get()
 
         self.pars = ParsScorer( **(self.config.value('scoring')) )
@@ -59,16 +64,16 @@ class Scorer:
         # the object did any work or just loaded from DB or datastore
         self.has_recalculated = False
 
-    def score_rbbot( self, ds, deepmodel, session=None ):
+    def score_rbbot( self, ds, deepmodel, pgdb=None ):
         if len(ds.measurements) == 0:
             SCLogger.debug( "No measurements, returning empty score list" )
             return []
 
         SCLogger.debug( "score_rbbot starting, loading cutouts data" )
 
-        detections = ds.get_detections( session=session )
-        cutouts = ds.get_cutouts( session=session )
-        cutouts.load_all_co_data( sources=detections )
+        detections = ds.get_detections( pgdb=pgdb )
+        cutouts = ds.get_cutouts( pgdb=pgdb )
+        cutouts.load_all_co_data( pgdb=pgdb )
 
         # Construct the numpy array
         # Current RBbot models assume 41×41 cutouts

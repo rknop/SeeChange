@@ -256,6 +256,7 @@ class ParsAstroCalibrator(Parameters):
 class AstroCalibrator( ProcessObject ):
     _pars_class = ParsAstroCalibrator
     _process_name = "astrocal"
+    _process_version = (0, 6, 0)
 
     def __init__(self, **kwargs):
         super().__init__( **kwargs )
@@ -328,12 +329,12 @@ class AstroCalibrator( ProcessObject ):
 
     # ----------------------------------------------------------------------
 
-    def _run_scamp( self, ds, prov, session=None ):
+    def _run_scamp( self, ds, prov, pgdb=None ):
         """Do the work of run for the scamp matching method."""
 
-        image = ds.get_image( session=session )
+        image = ds.get_image( pgdb=pgdb )
 
-        sources = ds.get_sources( session=session )
+        sources = ds.get_sources( pgdb=pgdb )
         if sources is None:
             raise ValueError(f'Cannot find a source list corresponding to the datastore inputs: {ds.inputs_str}')
 
@@ -346,7 +347,7 @@ class AstroCalibrator( ProcessObject ):
                     minstars=self.pars.min_catalog_stars,
                     maxmags=maxmag,
                     magrange=self.pars.mag_range_catalog,
-                    session=session,
+                    pgdb=pgdb
                 )
             except CatalogNotFoundError as ex:
                 SCLogger.info( f"Failed to get a catalog excerpt with enough stars with maxmag {maxmag}, "
@@ -389,7 +390,7 @@ class AstroCalibrator( ProcessObject ):
 
     # ----------------------------------------------------------------------
 
-    def _run_astrometry_net( self, ds, prov, session=None ):
+    def _run_astrometry_net( self, ds, prov, pgdb=None ):
         if self.pars.cross_match_catalog != 'astrometry.net':
             raise ValueError( f'cross_match_catalog is "{self.pars.cross_match_catalog}", but needs to be '
                               f'"astrometry.net" for method astrometry.net' )
@@ -412,8 +413,8 @@ class AstroCalibrator( ProcessObject ):
         tmpdir.mkdir( parents=True )
         tmptmpdir = tmpdir / "tmp"
         tmptmpdir.mkdir()
-        image = ds.get_image( session=session )
-        sources = ds.get_sources( session=session )
+        image = ds.get_image( pgdb=pgdb )
+        sources = ds.get_sources( pgdb=pgdb )
         if sources is None:
             raise ValueError( f'Cannot find a source list corresponding to the datastore inputs: {ds.inputs_str}' )
 

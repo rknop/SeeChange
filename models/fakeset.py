@@ -151,9 +151,9 @@ class FakeSet(Base, UUIDMixin, HasProvenance, FileOnDiskMixin):
             raise ValueError( "FakeSet's image property has wrong id!" )
 
 
-    def _load_upstreams( self, pgdb=None, session=None ):
+    def _load_upstreams( self, pgdb=None ):
         if any( [ i is None for i in [ self._zp, self._wcs, self._sources, self._psf, self._image ] ] ):
-            with PGDB( pgdb if pgdb is not None else session ) as pgdb:
+            with PGDB( pgdb ) as pgdb:
                 if self._zp is None:
                     self._zp = ZeroPoint.get_by_id( self.zp_id, pgdb=pgdb )
                 elif self._zp.id != self.zp_id:
@@ -546,5 +546,5 @@ class FakeAnalysis( Base, UUIDMixin, FileOnDiskMixin ):
     def get_upstream_ids( self, pgdb=None ):
         return [ ( DeepScoreSet, self.orig_deepscore_set_id ) ]
 
-    def get_downstream_ids( self, session=None ):
+    def get_downstream_ids( self, pgdb=None ):
         return []

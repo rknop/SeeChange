@@ -32,7 +32,12 @@ class ParsCutter(Parameters):
 
 
 class Cutter:
+    _pars_class = ParsCutter
+    _process_name = "cutting"
+    _process_version = (0, 2, 0)
+    
     def __init__(self, **kwargs):
+        raise NotImplementedError( "Needs to be updated for workflow branch" )
         self.pars = ParsCutter(**kwargs)
 
         # this is useful for tests, where we can know if

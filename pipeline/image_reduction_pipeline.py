@@ -31,6 +31,7 @@ class ParsImageReductionPipeline( ParsPipeline ):
 class ImageReductionPipeline( Pipeline ):
     _name = "image_reduction"
     _process_name = "image_reduction"
+    _process_version = (0, 1, 0)
     _pars_class = ParsImageReductionPipeline
 
     _all_steps = [ 'split_exposure', 'preprocessing', 'extraction', 'astrocal', 'photocal' ]

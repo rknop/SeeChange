@@ -552,7 +552,7 @@ class RefMaker:
 
     # ======================================================================
 
-    def setup_provenances(self, session=None):
+    def setup_provenances(self, pgdb=None):
         """Make the provenances for the coadd image and all its products.
 
         The created provenances are loaded into the database.
@@ -563,23 +563,23 @@ class RefMaker:
         #   provenance, but really it's the other way around: the coadd is produced
         #   based on stuff referencing calculates.
         pars = self.pars.get_critical_pars()
-        code_version = Provenance.get_code_version(self.pars.get_process_name(), session=session)
+        code_version = Provenance.get_code_version(self.pars.get_process_name(), pgdb=pgdb)
         self.ref_prov = Provenance(
             process=self.pars.get_process_name(),
             code_version_id=code_version.id,
             parameters=pars,
             upstreams=[],
         )
-        self.ref_prov.insert_if_needed( session )
+        self.ref_prov.insert_if_needed( pgdb )
 
         if self.pars.preexisting_image:
             raise NotImplementedError( "preexisting_image isn't yet implemented" )
             self.coadd_provs = None
         else:
-            zpprov = Provenance.get( self.pars.zp_prov_id, session=session )
+            zpprov = Provenance.get( self.pars.zp_prov_id, pgdb=pgdb )
             if zpprov is None:
                 raise RuntimeError( f"Failed to find ZeroPoint provenance {self.pars.zp_prov_id}" )
-            upstreams = [ Provenance.get( self.pars.zp_prov_id, session=session ) ]
+            upstreams = [ Provenance.get( self.pars.zp_prov_id, pgdb=pgdb ) ]
             # Make the referencing an upstream of the coadd, because changes made to the referencing
             #  could change the images we chose to put into the coadd.
             upstreams.append( self.ref_prov )
@@ -589,13 +589,13 @@ class RefMaker:
             self.coadd_provs = self._coadd_pipeline.make_provenance_tree( None,
                                                                           absolute_alignment_wcs=abswcs,
                                                                           upstream_provs=upstreams,
-                                                                          pgdb=session )
+                                                                          pgdb=pgdb )
 
 
 
     # ======================================================================
 
-    def make_refset(self, session=None):
+    def make_refset(self, pgdb=None):
         """Create or load an existing RefSet with the required name.
 
         Sets self.refset.  Will also make all the required provenances
@@ -603,15 +603,15 @@ class RefMaker:
 
         Parameters
         ----------
-          session : PGDB, psycopg.Connection, psycopg.Cursor, or sa Session, default None
+          spgdb : PGDB, psycopg.Connection, psycopg.Cursor, default None
              Databse connection.  Will open and close a new one if not
              given. WARNING : will always commit or rollback!  For that
              reason, you usually do NOT want to specify something for
-             session, but leave it at None.
+             pgdb, but leave it at None.
 
         """
 
-        with PGDB( session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             # First, handle ignore_config_use_config_from_refset
             if self.pars.ignore_config_use_config_from_refset:
                 rows = pgdb.execute( sql.SQL( "SELECT description, provenance_id FROM refsets WHERE name={refset}" )
@@ -622,7 +622,7 @@ class RefMaker:
                     if len(rows) > 1:
                         raise RuntimeError( "This should never happen." )
 
-                    refprov = Provenance.get( rows[0]['provenance_id'], session=pgdb )
+                    refprov = Provenance.get( rows[0]['provenance_id'], pgdb=pgdb )
 
                     # Mangle the parmaeters around to what setup_config expects
                     kwargs = { 'maker': { k: copy.deepcopy(v)
@@ -642,11 +642,11 @@ class RefMaker:
                     self.setup_config( **kwargs )
 
             # make sure all the sundry component provenances are in the database
-            self.setup_provenances( session=pgdb )
+            self.setup_provenances( pgdb=pgdb )
             SCLogger.debug( f"Refset {self.pars.name} ({self.pars.description}) with provenance {self.ref_prov.id}" )
 
             # make sure the ref_prov is in the database
-            self.ref_prov.insert_if_needed( session=pgdb )
+            self.ref_prov.insert_if_needed( pgdb=pgdb )
 
             def _get_refset( name ):
                 rows = pgdb.execute( sql.SQL( "SELECT * FROM refsets WHERE name={name}" ).format( name=name ) )

@@ -389,7 +389,7 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
 
 
     def get_measurements_et_al( self, measurement_prov_id, deepscore_prov_id=None, omit_measurements=[],
-                                mjd_min=None, mjd_max=None, min_deepscore=None, pgdb=None, session=None ):
+                                mjd_min=None, mjd_max=None, min_deepscore=None, pgdb=None ):
         """Return lists of sundry things for this Object.
 
         DEPRECATED : use get_measurements_for_object
@@ -454,7 +454,7 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
         mjd_min = None if mjd_min is None else parse_dateobs( mjd_min, output='mjd' )
         mjd_max = None if mjd_max is None else parse_dateobs( mjd_max, output='mjd' )
 
-        with PGDB( pgdb if pgdb is not None else session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             if deepscore_prov_id is not None:
                 extra = sql.SQL( ",\n       to_jsonb(d) AS deepscores,\n"
                                  "       to_jsonb(ds) AS deepscore_set\n" )
@@ -519,53 +519,6 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
                 retval['deepscoresets'] = [ DeepScoreSet.create( **(r['deepscore_set']) ) for r in rows ]
 
             return retval
-
-
-        # with SmartSession( session ) as sess:
-        #     if deepscore_prov_id is not None:
-        #         q = sess.query( Measurements, MeasurementSet, Image, ZeroPoint, DeepScore, DeepScoreSet )
-        #     else:
-        #         q = sess.query( Measurements, MeasurementSet, Image, ZeroPoint )
-
-        #     q = ( q.join( MeasurementSet, sa.and_( Measurements.measurementset_id==MeasurementSet._id,
-        #                                            MeasurementSet.provenance_id==measurement_prov_id ) )
-        #           .join( Cutouts, MeasurementSet.cutouts_id==Cutouts._id )
-        #           .join( SourceList, Cutouts.sources_id==SourceList._id )
-        #           .join( Image, SourceList.image_id==Image._id )
-        #           .join( image_subtraction_components, image_subtraction_components.c.image_id==Image._id )
-        #           .join( ZeroPoint, ZeroPoint._id==image_subtraction_components.c.new_zp_id ) )
-
-        #     if deepscore_prov_id is not None:
-        #         q = ( q.join( DeepScoreSet, sa.and_( DeepScoreSet.measurementset_id==MeasurementSet._id,
-        #                                              DeepScoreSet.provenance_id==deepscore_prov_id ),
-        #                       isouter=True )
-        #               .join( DeepScore, sa.and_( DeepScore.deepscoreset_id==DeepScoreSet._id,
-        #                                          DeepScore.index_in_sources==Measurements.index_in_sources ),
-        #                      isouter=True )
-        #              )
-
-        #     q = q.filter( Measurements.object_id==self.id )
-        #     if len( omit_measurements ) > 0:
-        #         q = q.filter( Measurements._id.not_in( omit_measurements ) )
-        #     if mjd_min is not None:
-        #         q = q.filter( Image.mjd >= mjd_min )
-        #     if mjd_max is not None:
-        #         q = q.filter( Image.mjd <= mjd_max )
-        #     if min_deepscore is not None:
-        #         q = q.filter( DeepScore.score >= min_deepscore )
-        #     q = q.order_by( Image.mjd )
-
-        #     mess = q.all()
-
-        #     retval = { 'measurements': [ m[0] for m in mess ],
-        #                'measurementsets': [ m[1] for m in mess ],
-        #                'images': [ m[2] for m in mess ],
-        #                'zeropoints': [ m[3] for m in mess ] }
-        #     if deepscore_prov_id is not None:
-        #         retval['deepscores'] = [ m[4] for m in mess ]
-        #         retval['deepscoresets'] = [ m[5] for m in mess ]
-
-        #     return retval
 
 
     def get_mean_coordinates(self, sigma=3.0, iterations=3, measurement_list_kwargs=None):

@@ -58,51 +58,24 @@ class CodeVersion(Base, UUIDMixin):
 
     # represents the versions of each process in the current repository
     #
-    #     sometimes when changing certain values here, hardcoded provenances in ptf and decam
-    #     fixtures will need to be updated or tests will fail, or at the very least be slower as
-    #     they won't use the cache right (Check warnings for base path not matching)
-    #
-    #     NOTE: PATCH changes should never result in a change in any data produced, and can be changed without
-    #     affecting provenances. MINOR changes will result in some change in the data products, and MAJOR will
-    #     represent a major change in how they interact with other parts of the pipeline.
-    #     (Technically, you're allowed to violate this as long as MAJOR is 0.)
+    # In addition to the hardcoded values here, all classes that are
+    #   subclasses of ProcessObject will add an entry to this dictionary,
+    #   defined by the _process_name and _process_version class variables.
     CODE_VERSION_DICT = {
         # The core processes of the pipeline
-        'acquire_exposure': (0, 2, 0),
-        'split_exposure': (0, 1, 0),
-        'secure_calibrators': (0, 1, 0),
-        'preprocessing': (0, 11, 0),
-        'extraction': (0, 9, 0),
-        'astrocal' : (0, 6, 0),
-        'photocal' : (0, 3, 0),
-        'subtraction': (0, 5, 0),
-        'detection': (0, 4, 0),
-        'cutting': (0, 2, 0),
-        'measuring': (0, 5, 0),
-        'scoring': (0, 2, 0),
-        'alerting': (0, 1, 0),
-        'fakeinjection' : (0, 2, 0),
-
-        # alignment really should be in the block above, but because we
-        #   designed the pipeline not to save warped refs, and then
-        #   bolted saving on later, it's now kind of a mess.  Because
-        #   the alignments won't be upstreams of the subtractions (I
-        #   don't think), then if the alignment version change, the
-        #   subtraction version should probably change too.  Will all be
-        #   fixed if the massive "workflow" branch ever gets merged.
-        'alignment' : (0,5,0),
-        'alignment.nowarp': (0,5,0),
+        'acquire_exposure': (0, 2, 0),   # TODO THINK
+        'secure_calibrators': (0, 1, 0),   # TODO THINK
 
         # Other processes of associated pipelines
-        'referencing' : (0, 10, 0),
-        'coaddition' : (0, 9, 0),
-        'positioning': (0, 2, 0),
-        'flat_bias_builder': (0, 5, 0),
+        'referencing' : (0, 10, 0),   # TODO THINK
+        'coaddition' : (0, 9, 0),     # TODO THINK
+        'positioning': (0, 2, 0),     # TODO THINK
+        'flat_bias_builder': (0, 5, 0),  # TODO THINK
         'Image.trim': (0, 2, 0),
         'Image.trim.sources': (0, 2, 0),
         'Image.trim.wcs': (0, 1, 0),
         'Image.trim.zp': (0, 1, 0),
-        'diaforcedphot': (0, 3, 0),
+        'diaforcedphot': (0, 3, 0),   # TODO THINK -- pipeline/lightcurve has custom stuff that must be replaced
 
         # ...this is done internally in e.g. zogy.  If the inpaiting
         #   version changes, then the subtraction version should
@@ -125,17 +98,12 @@ class CodeVersion(Base, UUIDMixin):
         'copy': (0, 1, 0),
     }
 
-    # HACK ALERT : a few additional processes that should be the same as a different one
-    CODE_VERSION_DICT[ 'alignment.extraction' ] = CODE_VERSION_DICT[ 'extraction' ]
-    CODE_VERSION_DICT[ 'alignment.astrocal' ] = CODE_VERSION_DICT[ 'astrocal' ]
-    CODE_VERSION_DICT[ 'alignment.photocal' ] = CODE_VERSION_DICT[ 'photocal' ]
-
     _code_version_cache = None
 
 
     @classmethod
-    def get_by_id( cls, cvid, pgdb=None, session=None ):
-        with PGDB( pgdb if pgdb is not None else session, dictcursor=True ) as pgdb:
+    def get_by_id( cls, cvid, pgdb=None ):
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             rows = pgdb.execute(
                 sql.SQL( "SELECT * FROM code_versions WHERE _id={cvid}" )
                 .format( cvid=cvid )
@@ -428,7 +396,7 @@ class Provenance(Base):
 
 
     @classmethod
-    def get( cls, provid, must_exist=False, pgdb=None, session=None ):
+    def get( cls, provid, must_exist=False, pgdb=None ):
         """Get a provenance given an id, or None if it doesn't exist.
 
         If pvid is a Provenance, it is just returned.  (This may be used
@@ -446,8 +414,6 @@ class Provenance(Base):
            pgdb : PGDB
              Database connection.  If not given, a new one will be
              opened and closed.
-
-           session : don't use this, here for backwards compatibility
 
         Return
         ------
@@ -467,7 +433,7 @@ class Provenance(Base):
         if provid in Provenance._provenance_cache:
             return Provenance._provenance_cache[ provid ]
 
-        with PGDB( pgdb if pgdb is not None else session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             rows = pgdb.execute( sql.SQL( "SELECT * FROM provenances WHERE _id={provid}" )
                                  .format( provid=provid ) )
             if len(rows) == 0:
@@ -484,7 +450,7 @@ class Provenance(Base):
 
 
     @classmethod
-    def get_batch( cls, provids, session=None ):
+    def get_batch( cls, provids, pgdb=None ):
         """Get a list of provenances given a list of ids.
 
         They will not necessarily be returned in the same order as they were passed,
@@ -492,7 +458,7 @@ class Provenance(Base):
         ids don't exist).
 
         """
-        with PGDB( session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             provids = listify( provids, require_string=True )
             rval = [ Provenance._provenance_cache[pid] for pid in provids if pid in Provenance._provenance_cache ]
             missing = [ pid for pid in provids if pid not in Provenance._provenance_cache ]
@@ -525,7 +491,7 @@ class Provenance(Base):
           return_dict : bool, default True
              Ignored if process is not None.  Otherwise, see Returns below.
 
-          conn : PGDB, psycopg.Connection, psycopg.Cursor, or (shudder) sa Session, default None
+          conn : PGDB, psycopg.Connection, or psycopg.Cursor, default None
              If given, use this connection to the database.  Otherwise,
              a new connection will be created and closed in this
              function.
@@ -644,7 +610,7 @@ class Provenance(Base):
 
 
     @classmethod
-    def get_code_version(cls, process, pgdb=None, session=None, nocommit=False):
+    def get_code_version(cls, process, pgdb=None, nocommit=False):
         """Get the most relevant or latest code version.
 
         Searches the DB to check if the codeversion matching the current
@@ -655,11 +621,11 @@ class Provenance(Base):
         process : str
            Process for code version
 
-        pgdb, session: PGDB, psycopg.Connection, psycopg.Cursor, or (shudder) sa Session, default None
-            Databse connection.  If None, a new session is created, and
-            closed as soon as the function finishes.  WARNING : will
-            commit or rollback unless nocommit=True.  Use both this and nocomit with care;
-            safer to just not use either.
+        pgdb: PGDB, psycopg.Connection, or psycopg.Cursor, default None
+            Databse connection.  If None, a new connection is created,
+            and closed as soon as the function finishes.  WARNING : will
+            commit or rollback unless nocommit=True.  Use both this and
+            nocomit with care; safer to just not use either.
 
         Returns
         -------
@@ -672,19 +638,6 @@ class Provenance(Base):
             CodeVersion._code_version_cache = { i: None for i in CodeVersion.CODE_VERSION_DICT }
 
         if CodeVersion._code_version_cache[process] is None:
-            pgdb = pgdb if pgdb is not None else session
-
-            # down the line may want to perform a comparison with the most recent using a search like this
-            # with SmartSession( session ) as session:
-            #     if code_version is None:
-            #         code_version = session.scalars(sa.select(CodeVersion)
-            #                                        .where( CodeVersion.process == process )
-            #                                        .order_by(CodeVersion.version_major.desc())
-            #                                        .order_by(CodeVersion.version_minor.desc())
-            #                                        .order_by(CodeVersion.version_patch.desc())).first()
-
-            # ISSUE consider raising exception if there exists a more up-to-date version than the hardcoded
-
             codebase_semver = CodeVersion.CODE_VERSION_DICT[process]  # (major, minor, patch) eg. (2,0,1)
 
             with PGDB( pgdb, dictcursor=True ) as pgdb:
@@ -744,14 +697,14 @@ class Provenance(Base):
         return CodeVersion._code_version_cache[process]
 
 
-    def insert( self, pgdb=None, session=None, _exists_ok=False, nocommit=False ):
+    def insert( self, pgdb=None, _exists_ok=False, nocommit=False ):
         """Insert the provenance into the database.
 
         Will raise a constraint violation if the provenance ID already exists in the database.
 
         Parameters
         ----------
-          pgdb, session : PGDB, psycpog.Connection, psycopg.Cursor, or SQLAlchmey sesion, or None
+          pgdb: PGDB, psycpog.Connection, psycopg.Cursor, default None
             Usually you don't want to use this.  Warning: commits or
             rollbacks unless nocommit is True.  Two arguments are
             synonyms; if both are given, pgdb is used.
@@ -767,8 +720,6 @@ class Provenance(Base):
         # traceback.print_stack( file=strio )
         # SCLogger.debug( strio.getvalue() )
         # ****
-
-        pgdb = pgdb if pgdb is not None else session
 
         with PGDB( pgdb ) as pgdb:
             # Lock the table so we don't have a disaster of two different processes inserting the
@@ -823,17 +774,16 @@ class Provenance(Base):
                     pgdb.rollback()
 
 
-    def insert_if_needed( self, pgdb=None, session=None, nocommit=False ):
+    def insert_if_needed( self, pgdb=None, nocommit=False ):
         """Insert the provenance into the database if it's not already there.
 
         Parameters
         ----------
-          pgdb, session : PGDB, psycopg.Connection, psycopg.Cursor, sa Session, or None
+          pgdb: PGDB, psycopg.Connection, psycopg.Cursor, default None
             Usually you don't want to use this.  Warning: commits unless nocommit=True.
 
         """
 
-        pgdb = pgdb if pgdb is not None else session
         self.insert( pgdb=pgdb, _exists_ok=True, nocommit=nocommit )
         if self.id not in Provenance._provenance_cache:
             Provenance._provenance_cache[ self.id ] = self
@@ -846,9 +796,7 @@ class Provenance(Base):
         ----------
            pgdb: PGDB, psycopg.connection, or psycopg.cursor, default None
              Database connection.  If not given, will open and close
-             connections as necessary.  (This can also be a
-             base.PsycopgConnection or base.Session, but those are
-             deprecated and should not be used in new code.)
+             connections as necessary.
 
            save_to_object: bool, default True
              If True, then update self._upstreams with what is found.
@@ -976,7 +924,7 @@ class ProvenanceTag(Base, UUIDMixin):
           add_missing_processes_to_provtag: bool, default True
             See above.
 
-          pgdb : PGDB, psycopg.Connection, psycopg.Cursor, or sa Session, default None
+          pgdb : PGDB, psycopg.Connection, or psycopg.Cursor, default None
             Database connection.  If not given, will open and close a
             new one.  Warning: may commit or rollback!
 
@@ -1001,9 +949,6 @@ class ProvenanceTag(Base, UUIDMixin):
                     strio.write( f"{proc}: {','.join( [p.id for p in provs] )}" )
             raise ValueError( strio.getvalue() )
 
-        # Use direct postgres connection rather than SQLAlchemy so that we can
-        #   lock tables without a world of hurt.  (See massive comment in
-        #   base.SmartSession.)
         # Because database locks are scary, do the search first to see if everything
         #   is in place and correct.  If so, then just be happy, no need to lock anything.
         #   If not, then we have to lock, do the search *again* to avoid race conditions,

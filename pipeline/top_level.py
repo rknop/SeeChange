@@ -348,11 +348,6 @@ class Pipeline:
             Inputs should include the exposure and section_id, or a
             datastore with these things already loaded.
 
-            If a session is passed in as one of the arguments, it will
-            be used as a single session for running the entire pipeline
-            (instead of opening and closing sessions where needed).
-            Usually you don't want to do this.
-
           no_provtag: bool, default False
             If True, won't create a provenance tag, and won't ensure
             that the provenances created match the provenance_tag
@@ -551,7 +546,7 @@ class Pipeline:
     def run(self, *args, **kwargs):
         """Run the entire pipeline on a specific CCD in a specific exposure.
 
-        Will open a database session and grab any existing data,
+        Will open a database connection and grab any existing data,
         and calculate and commit any new data that did not exist.
 
         Parameters

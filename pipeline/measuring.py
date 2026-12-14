@@ -171,7 +171,12 @@ class ParsMeasurer(Parameters):
 
 
 class Measurer:
+    _pars_class = ParsMeasurer
+    _process_name = "measuring"
+    _process_version = (0, 5, 0)
+    
     def __init__(self, **kwargs):
+        raise NotImplementedError( "Needs to be updated for workflow branch" )
         self.pars = ParsMeasurer(**kwargs)
 
         # this is useful for tests, where we can know if

@@ -868,11 +868,11 @@ class Exposure(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed
             raise ValueError(f"data must be a fits.Header object. Got {type(value)} instead. ")
         self._header = value
 
-    def update_instrument(self, session=None):
-        """Make sure the instrument object is up-to-date with the current database session.
+    def update_instrument(self, pgdb=None):
+        """Make sure the instrument object is up-to-date in the database.
 
-        This will call the instrument's fetch_sections() method,
-        using the given session and the exposure's MJD as dateobs.
+        This will call the instrument's fetch_sections() method, using
+        the given database connection and the exposure's MJD as dateobs.
 
         If there are SensorSections for this instrument on the DB,
         and if their validity range is consistent with this exposure's MJD,
@@ -884,17 +884,11 @@ class Exposure(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed
 
         Parameters
         ----------
-        session: sqlalchemy.orm.Session
-            The database session to use.
-            If None, will open a new session
-            and close it at the end of the function.
+        pgdb: PGDB, psycopg.Connection, or psycopg.Cursor, default None
+            Database connection.  If None, a new one is opened and closed.
+
         """
         raise NotImplementedError( "Don't use update_instrument, we no longer save sensor sections in the database." )
-
-        # if self.instrument is None:
-        #     return
-        # with SmartSession(session) as session:
-        #     self.instrument_object.fetch_sections(session=session, dateobs=self.mjd)
 
     @staticmethod
     def _do_not_require_file_to_exist():

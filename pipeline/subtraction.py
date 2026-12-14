@@ -138,8 +138,13 @@ class ParsSubtractor(Parameters):
         return 'subtraction'
 
 
-class Subtractor:
+class Subtractor:  #  TODO MAKE THIS A ProcesseObject SUBCLASS
+    _pars_class = ParsSubtractor
+    _process_name = "subtraction"
+    _process_version = (0, 5, 0)
+    
     def __init__(self, **kwargs):
+        raise NotImplementedError( "Needs to be updated for workflow branch." )
         self.pars = ParsSubtractor(**kwargs)
         inpainter = Inpainter(**self.pars.inpainting)
         self.pars.inpainting = inpainter.pars.get_critical_pars()  # add Inpainter defaults into this dictionary

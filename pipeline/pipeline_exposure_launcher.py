@@ -6,11 +6,13 @@ import argparse
 import urllib
 import signal
 
+from psycopg import sql
+
 from util.conductor_connector import ConductorConnector
 from util.logger import SCLogger
 import util.util
 
-from models.base import SmartSession
+from models.base import PGDB
 from models.knownexposure import KnownExposure
 
 from pipeline.exposure_processor import ExposureProcessor
@@ -208,16 +210,17 @@ class ExposureLauncher:
 
                 SCLogger.info( f"Conductor told me to do known exposure {data['knownexposure_id']} "
                                f"through step {data['through_step']}; my own through_step is {self.through_step}" )
-                with SmartSession() as session:
-                    knownexp = ( session.query( KnownExposure )
-                                 .filter( KnownExposure._id==data['knownexposure_id'] ) ).all()
-                    if len( knownexp ) == 0:
+                with PGDB( dictcursor=True ) as pgdb:
+                    q = sql.SQL( "SELECT * FROM known_exposures WHERE _id={keid}"
+                                ).format( keid=data['knownexposure_id'] )
+                    rows = pgdb.execute( q )
+                    if len(rows) == 0:
                         raise RuntimeError( f"The conductor gave me KnownExposure id {data['knownexposure_id']}, "
                                             f"but I can't find it in the knownexposures table" )
                     if len( knownexp ) > 1:
-                        raise RuntimeError( f"More than one KnownExposure with id {data['knownexposure_id']}; "
-                                            f"you should never see this error." )
-                knownexp = knownexp[0]
+                        raise util.util.DatabaseCorruptionError( 'known_exposures', len(rows),
+                                                                 data['knownexposure_id'] );
+                    knownexp = KnownExposure.create( **rows[0] )
 
                 # Figure out what step we're supposed to run through
                 if self.just_download:

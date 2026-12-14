@@ -17,7 +17,7 @@ from astropy.io import fits
 import astropy.units as u
 from astropy.coordinates import SkyCoord, Distance
 
-from models.base import Base, SmartSession, UUIDMixin, PsycopgConnection
+from models.base import Base, PGDB, UUIDMixin, PsycopgConnection
 from models.provenance import Provenance
 from models.enums_and_bitflags import CalibratorSetTypeConverter, CalibratorTypeConverter, FlatTypeConverter
 
@@ -546,7 +546,7 @@ class Instrument:
 
         return self.sections.get( str(section_id) )
 
-    def fetch_sections(self, session=None, dateobs=None):
+    def fetch_sections(self, dateobs=None):
         """Get the sensor section objects associated with this instrument.
 
         TEMPORARILY REPLACED.  See Issue #487.  This was causing a
@@ -587,9 +587,6 @@ class Instrument:
 
         Parameters
         ----------
-        session: sqlalchemy.orm.Session (optional)
-            The database session to use. If None, will create a new session.
-            Use session=False to avoid using the database entirely.
         dateobs: datetime or Time or float (as MJD) or string (optional)
             The date of the observation. If None, will use the current date.
             If there are multiple instances of a sensor section on the DB,
@@ -652,7 +649,7 @@ class Instrument:
 
         # return self.sections
 
-    def commit_sections(self, session=None, validity_start=None, validity_end=None):
+    def commit_sections(self, pgdb=None, validity_start=None, validity_end=None):
         """Commit the sensor sections associated with this instrument to the database.
 
         This is used to update or add missing sections that were created from
@@ -662,8 +659,8 @@ class Instrument:
 
         Parameters
         ----------
-        session: sqlalchemy.orm.Session (optional)
-            The database session to use. If None, will create a new session.
+        pgdb:
+
         validity_start: datetime or Time or float (as MJD) or string (optional)
             The start of the validity range for these sections.
             Only changes the validity start of sections that have validity_start=None.
@@ -675,15 +672,16 @@ class Instrument:
         """
         raise RuntimeError( "Do not commit sections until we address Issue #487." )
 
-        with SmartSession(session) as session:
-            for sec in self.sections.values():
-                if sec.validity_start is None and validity_start is not None:
-                    sec.validity_start = validity_start
-                if sec.validity_end is None and validity_end is not None:
-                    sec.validity_end = validity_end
-                session.add(sec)
+        # Needs to be rewritten to not use sa
+        # with SmartSession(session) as session:
+        #     for sec in self.sections.values():
+        #         if sec.validity_start is None and validity_start is not None:
+        #             sec.validity_start = validity_start
+        #         if sec.validity_end is None and validity_end is not None:
+        #             sec.validity_end = validity_end
+        #         session.add(sec)
 
-            session.commit()
+        #     session.commit()
 
     def get_property(self, section_id, prop):
         """Get the value of a property for a given section of the instrument.
@@ -1524,12 +1522,12 @@ class Instrument:
 
         return values
 
-    def _get_default_calibrator( self, mjd, section, calibtype='dark', filter=None, session=None ):
+    def _get_default_calibrator( self, mjd, section, calibtype='dark', filter=None, pgdb=None ):
         """Acquire (if possible) the default externally-supplied CalibratorFile.
 
         Will load it into the database as both an Image and a Calibrator
         Image; may also load other default calibrator images if they
-        come as a pack. WILL CALL session.commit()!
+        come as a pack. WILL call pgdb.commit()!
 
         Should not be called from outside Instrument; instead, use
         preprocessing_calibrator_files.  _get_default_calibrator method
@@ -1545,12 +1543,15 @@ class Instrument:
         ----------
         mjd: float
           mjd of validity of the dark frame
+
         section: SensorSection
           The sensor section for the dark frame
+
         calibtype: str
           One of 'zero', 'dark', 'flat', 'illumination', 'fringe', or 'linearity'
-        session: Session
-          database session
+
+        pgdb: PGDB, psycopg.Connection, or psycopg.Cursor
+          Database connection.
 
         Returns
         -------
@@ -1575,16 +1576,17 @@ class Instrument:
                                         nofetch=False ):
         """Get a dictionary of calibrator images/datafiles for a given mjd and sensor section.
 
-        Don't call this when you're holding open a database session, as
+        Don't call this when you're holding open a database connection, as
         it may take a while to run -- it may have to download files.
-        Plus, internally, it will open database sessions, and we don't
+        Plus, internally, it will open database connections, and we don't
         want them to pile up.
 
         Instruments *may* need to override this.
 
         If a calibrator file doesn't exist for calibset 'default', will
-        call the instrument's _get_default_calibrator, which will call
-        session.commit().
+        call the instrument's _get_default_calibrator, which will commit
+        to the database.
+        
 
         If a calibrator file isn't found (potentially after calling the
         instrument's _get_default_calibrator), then the _isimage and
@@ -2539,7 +2541,7 @@ class InstrumentOriginExposures:
                                 hold=False,
                                 skip_loaded_exposures=True,
                                 skip_duplicates=True,
-                                session=None ):
+                                pgdb=None ):
         """Add exposures to the knownexposures table.
 
         Parameters
@@ -2565,8 +2567,8 @@ class InstrumentOriginExposures:
           If it is, then don't add it to known_exposures.  Generally,
           you will want this to be true.
 
-        session: Session, default None
-          Database session to use, or None.
+        pgdb: PGDB, psycopg.Connection, or psycopg.Cursor, default None
+          Database connection to use, or None.
 
         """
         raise NotImplementedError( f"Instrument class {self.__class__.__name__} hasn't "
@@ -2575,7 +2577,7 @@ class InstrumentOriginExposures:
 
     def download_exposures( self, outdir=".", indexes=None, onlyexposures=True,
                             clobber=False, existing_ok=False, skip_existing=True,
-                            skip_failures=False, session=None ):
+                            skip_failures=False, pgdb=None ):
         """Download exposures from the origin.
 
         Parameters
@@ -2610,11 +2612,8 @@ class InstrumentOriginExposures:
            exception on an attempt to load an exposure that already
            exists in the database.
 
-        session: Session
-           Database session to use.  (A new one will be created if this
-           is None, but that will lead to the returned exposures and
-           members of those exposures not being bound to a session, so
-           lazy-loading won't work).
+        pgdb: PGDB, psycopg.Connection, or psycopg.Cursor, default None
+           Optional database connection to use.
 
         Returns
         -------

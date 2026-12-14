@@ -3,8 +3,10 @@ import uuid
 import time
 import random
 import datetime
+import textwrap
 
 import numpy as np
+from psycopg import sql
 
 import fastavro
 import confluent_kafka
@@ -12,19 +14,23 @@ import hop
 import hop.auth
 import hop.models
 
-from models.base import SmartSession
+from models.base import PGDB
 from models.image import Image
 from models.deepscore import DeepScoreSet
 from models.object import Object, ObjectLegacySurveyMatch, ObjectGaiaMatch
 from util.config import Config
 from util.logger import SCLogger
+from util.util import NoValue
 
 
 # Alerting doesn't work with the Parameters system because there's no Provenance associated with it,
 #  so there's no need to get critical parameters.  It will just read the config directly.
 
 class Alerting:
-
+    self._pars_class = NoValue
+    self._process_name = "alerting"
+    self._process_version = (0, 1, 0)
+    
     known_methods = [ 'kafka', 'hopskotch' ]
 
     def __init__( self, send_alerts=None, methods=None ):
@@ -43,6 +49,7 @@ class Alerting:
              alerts.methods from config.
 
         """
+        raise NotImplementedError( "Needs to be updated for workflow branch." )
         cfg = Config.get()
         self.send_alerts = cfg.value( 'alerts.send_alerts' ) if send_alerts is None else send_alerts
         self.methods = cfg.value( 'alerts.methods' ) if methods is None else methods
@@ -207,7 +214,7 @@ class Alerting:
                  'rbtype': None if score is None else deepscore_set.algorithm
                 }
 
-    def dia_object_alert( self, obj, session=None ):
+    def dia_object_alert( self, obj, pgdb=None ):
         cfg = Config.get()
         includeliu = cfg.value( 'measuring.do_liumatch' )
         liumatch_radius = cfg.value( 'measuring.liumatch_radius' )
@@ -229,35 +236,42 @@ class Alerting:
                    'gaiaGalaxyProb': [] if includegaia else None,
                   }
         if includeliu or includegaia:
-            with SmartSession( session ) as sess:
+            with PGDB( pgdb, dictcursor=True ) as pgdb:
                 if includeliu:
-                    lsmatches = ( sess.query( ObjectLegacySurveyMatch )
-                                  .filter( ObjectLegacySurveyMatch.object_id==obj.id )
-                                  .filter( ObjectLegacySurveyMatch.match_radius==int(liumatch_radius * 1000) )
-                                  .order_by( ObjectLegacySurveyMatch.dist )
-                                  .all() )
-                    if ( len(lsmatches) > 0 ) and ( lsmatches[0].lsid is not None ):
-                        for lsmatch in lsmatches:
-                            objdict['ls-xgboost'].append( { 'lsid': lsmatch.lsid,
-                                                            'ra': lsmatch.ra,
-                                                            'dec': lsmatch.dec,
-                                                            'dist': lsmatch.dist,
-                                                            'white_mag': lsmatch.white_mag,
-                                                            'xgboost': lsmatch.xgboost,
-                                                            'is_star': lsmatch.is_star } )
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT * FROM object_legacy_survey_match
+                        WHERE object_id={objid}
+                          AND math_radius={rad}
+                        ORDER BY dist
+                        """
+                    ) ).format( objid=obj.id, rad=int(liumatch_radius * 1000) )
+                    rows = pgdb.execute( q )
+                    objdict['ls_xgboost'] = [ { 'lsid': row['lsid'],
+                                                 'ra': row['ra'],
+                                                 'dec': row['dec'],
+                                                 'dist': row['dist'],
+                                                 'white_mag': row['white_mag'],
+                                                 'xgboost': row['xgboost'],
+                                                 'is_star': row['is_star']
+                                               } for row in rows ]
 
                 if includegaia:
-                    gaiamatches = ( sess.query( ObjectGaiaMatch )
-                                    .filter( ObjectGaiaMatch.object_id==obj.id )
-                                    .filter( ObjectGaiaMatch.match_radius==int(gaiamatch_radius * 1000) )
-                                    .order_by( ObjectGaiaMatch.dist )
-                                    .all() )
-                    if ( len(gaiamatches) > 0 ) and ( gaiamatches[0].gaia_sourceid is not None ):
-                        for gaiamatch in gaiamatches:
-                            objdict['gaiaDR3_id'].append( gaiamatch.gaia_sourceid )
-                            objdict['gaiaStarProb'].append( gaiamatch.gaia_starprob )
-                            objdict['gaiaQuasarProb'].append( gaiamatch.gaia_quasarprob )
-                            objdict['gaiaGalaxyProb'].append( gaiamatch.gaia_galaxyprob )
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT * FROM object_gaia_match
+                        WHERE object_id={objid}
+                          AND match_radius={rad}
+                        ORDER BY dist
+                        """
+                    ) ).format( objid=obj.id, rad=int(gaiamatch_radius * 1000) )
+                    rows = pgdb.execute(q)
+                    for row in rows:
+                        if row['gaia_sourceid'] is not None:
+                            objdict['gaiaDR3_id'].append( gaiamatch['gaia_sourceid'] )
+                            objdict['gaiaStarProb'].append( gaiamatch['gaia_starprob'] )
+                            objdict['gaiaQuasarProb'].append( gaiamatch['gaia_quasarprob'] )
+                            objdict['gaiaGalaxyProb'].append( gaiamatch['gaia_galaxyprob'] )
 
         return objdict
 
@@ -299,13 +313,13 @@ class Alerting:
         alerts = []
 
         for meas, scr in zip( measurements, scores ):
-            with SmartSession() as sess:
+            with PGDB() as pgdb:
                 # By default, no alerts for bad measurements
                 if skip_bad and meas.is_bad:
                     continue
 
                 # Get the Object of this Measurements
-                objobj = Object.get_by_id( meas.object_id, session=sess )
+                objobj = Object.get_by_id( meas.object_id, pgdb=pgdb )
 
                 # Make sure cutout data is big-endian floats and that
                 #  masked pixels are NaN
@@ -329,7 +343,7 @@ class Alerting:
 
                 alert['diaSource'] = self.dia_source_alert( meas, scr, image, deepscore_set,
                                                             zp=zp, aperdex=aperdex, fluxscale=fluxscale )
-                alert['diaObject'] = self.dia_object_alert( objobj, session=sess )
+                alert['diaObject'] = self.dia_object_alert( objobj, pgdb=pgdb )
 
                 # TODO -- handle previous_sources_days
 

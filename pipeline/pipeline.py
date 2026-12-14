@@ -77,11 +77,15 @@ class Pipeline( ProcessObject ):
     #   if the pipeline doesn't have any parameters of its own.
     _pars_class = NoValue
 
-    # This is the default name for this process.  Config will use this
+    # This is the default name for this pipeline.  Config will use this
     #   as the top-level key to get the base configuration for this
     #   process.  (Configuration is complicated, ROB WRITE MORE.)
     _process_name = "unknown_pipeline"
 
+    # This is the overall version of the pipeline.  It's not clear if
+    # it's used.
+    _process_version = (None, None, None)
+    
     # A list of strings; all the steps (process names) of this pipeline
     # in the order they will normally be run.
     _all_steps = []

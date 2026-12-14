@@ -1,3 +1,4 @@
+import textwrap
 import datetime
 import pytz
 
@@ -7,10 +8,11 @@ import psycopg.errors
 
 from models.provenance import Provenance
 from models.object import Object, ObjectPosition
-from models.base import PsycopgConnection, SmartSession
+from models.base import PGDB
 from pipeline.parameters import Parameters
 
 from util.logger import SCLogger
+from util.util import DatabaseCorruptionError
 
 
 class ParsPositioner(Parameters):
@@ -98,6 +100,10 @@ class ParsPositioner(Parameters):
 
 
 class Positioner:
+    _pars_class = ParsPositioner
+    _process_name = 'positioning'
+    _processs_version = (0, 1, 0)
+    
     def __init__( self, **kwargs ):
         self.pars = ParsPositioner( **kwargs )
         # TODO : override from config (Issue #475)
@@ -133,20 +139,21 @@ class Positioner:
         #   up the variable prov with the provenance we're working with.
         #   And, in so doing, remind yourself that Python's scoping rules
         #   are perhaps a little cavalier.)
-        with SmartSession() as sess:
+        with PGDB( dictcursor=True ) as pgdb:
             # Figure out the provenance we're working with
-            prov = Provenance( process = self.pars.get_process_name(),
-                               code_version_id = Provenance.get_code_version(self.pars.get_process_name()).id,
+            prov = Provenance( process = self._process_name,
+                               code_version_id = Provenance.get_code_version(self._process_name).id,
                                parameters = self.pars.get_critical_pars(),
                                upstreams = [ measuring_provenance ] )
-            prov.insert_if_needed( session=sess )
-
-            existing = ( sess.query( ObjectPosition )
-                         .filter( ObjectPosition.object_id==obj._id )
-                         .filter( ObjectPosition.provenance_id==prov._id )
-                        ).all()
-            if len(existing) > 0:
-                return existing[0]
+            prov.insert_if_needed( pgdb=pgdb )
+            rows = pgdb.execute( sql.SQL( "SELECT * FROM object_positions "
+                                          "WHERE object_id={objid} AND provenance_id={provid}" )
+                                 .format( objid=obj._id, provid=prov._id ) )
+            if len(rows) > 1:
+                raise RuntimeError( f"Database corruption: multiple object_positions for object {obj._id} "
+                                    f"and provenance {prov._id}.  This should never happen." )
+            elif len(rows) == 1:
+                return ObjectPosition.create( **(rows[0]) )
 
         # There's actually (sort of) a race condition here.  The rest of
         #   this code assumes that the object position doesn't already
@@ -166,22 +173,23 @@ class Positioner:
             dt = pytz.utc.localize( dt )
         mjdcut = astropy.time.Time( dt, format='datetime' ).mjd
 
-        with PsycopgConnection() as con:
-            cursor = con.cursor()
-
-            # Find all measurements in the appropriate band that go with this object
-
+        with PGDB() as pgdb:
             if self.pars.use_obj_association:
                 # Find all measurements in the current band already associated with the object
 
-                q = ( "SELECT m.ra, m.dec, m.flux_psf, m.flux_psf_err FROM measurements m "
-                      "INNER JOIN cutouts c ON ms.cutouts_id=c._id "
-                      "INNER JOIN source_lists s ON c.sources_id=s._id "
-                      "INNER JOIN images i ON s.image_id=i._id "
-                      "WHERE i.filter=%(filt)s "
-                      "  AND m.object_id=%(objid)s" )
-                cursor.execute( q, { 'filt': self.pars.filter, 'objid': obj._id } )
-                rows = cursor.fetchall()
+                q = sql.SQL( textwrap.dedent(
+                    """\
+                    SELECT m.ra, m.dec, m.flux_psf, m.flux_psf_err FROM measurements m
+                    INNER JOIN cutouts c ON ms.cutouts_id=c._id
+                    INNER JOIN source_lists s ON c.sources_id=s._id
+                    INNER JOIN images i ON s.image_id=i._id
+                    WHERE i.filter={filt}
+                      AND m.object_id={objid}
+                      AND m.provenance_id={measprov}
+                    """
+                ) ).format( filt=self.pars.filter, objid=obj._id,
+                            measprov=self.pars.measuring_provenance_id )
+                rows = pgdb.execute( q )
                 srcra = np.array( [ r[0] for r in rows ] )
                 srcdec = np.array( [ r[1] for r in rows ] )
                 srcflux = np.array( [ r[2] for r in rows ] )
@@ -192,11 +200,18 @@ class Positioner:
                 curra = obj.ra
                 curdec = obj.dec
                 if self.pars.current_position_provenance_id is not None:
-                    q = ( "SELECT ra, dec FROM object_positions "
-                          "WHERE object_id=%(objid)s AND provenance_id=%(curposprov)s" )
-                    cursor.execute( q, { 'objid': obj._id, 'curposprov': self.pars.current_position_provenance_id } )
-                    row = cursor.fetchone()
-                    if row is None:
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT ra, dec FROM object_positions
+                        WHERE object_id={objid} AND provenance_id={curposprov}
+                        """
+                    ) ).format( objid=obj._id, curposprov=self.pars.current_position_provenance_id )
+                    rows = pgdb.execute( q )
+                    if len(rows) > 1:
+                        raise DatabaseCorruptionError( "object_positions", len(rows),
+                                                       { 'object_id': obj._id,
+                                                         'provenance_id': self.pars.curret_position_provenance_id } )
+                    elif len(rows) = 0:
                         if not self.pars.fall_back_object_position:
                             raise RuntimeError( f"Cannot find current position for object {obj._id} with position "
                                                 f"provenance {self.pars.current_position_provenance_id}" )
@@ -205,21 +220,21 @@ class Positioner:
                         curdec = row[1]
 
                 # Find all measurements in the current band within radius of curra, curdec
-                q = ( "SELECT m.ra, m.dec, m.flux_psf, m.flux_psf_err FROM measurements m "
-                      "INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id "
-                      "INNER JOIN cutouts c ON ms.cutouts_id=c._id "
-                      "INNER JOIN source_lists s ON c.sources_id=s._id "
-                      "INNER JOIN images i ON s.image_id=i._id "
-                      "WHERE i.filter=%(filt)s "
-                      "  AND i.mjd<=%(mjdcut)s "
-                      "  AND ms.provenance_id=%(measprov)s "
-                      "  AND q3c_radial_query( m.ra, m.dec, %(ra)s, %(dec)s, %(rad)s ) " )
-                subdict = { 'filt': self.pars.filter, 'mjdcut': mjdcut,
-                            'measprov': self.pars.measuring_provenance_id,
-                            'ra': curra, 'dec': curdec, 'rad': self.pars.radius/3600. }
-                # SCLogger.debug( f"Running query: {cursor.mogrify(q, subdict)}" )
-                cursor.execute( q, subdict )
-                rows = cursor.fetchall()
+                q = sql.SQL( textwrap.dedent(
+                    """\
+                    SELECT m.ra, m.dec, m.flux_psf, m.flux_psf_err FROM measurements m
+                    INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id
+                    INNER JOIN cutouts c ON ms.cutouts_id=c._id
+                    INNER JOIN source_lists s ON c.sources_id=s._id
+                    INNER JOIN images i ON s.image_id=i._id
+                    WHERE i.filter={filt}
+                      AND i.mjd<={mjdcut}
+                      AND ms.provenance_id={measprov}
+                      AND q3c_radial_query( m.ra, m.dec, {ra}, {dec}, {rad}
+                    """
+                ) ).format( filt=self.pars.filter, mjdcut=mjdcut, measprovb=self.pars.measuring_provenance_id,
+                            ra=curra, dec=curdec, rad=self.pars.radius/3600. )
+                rows = pgdb.execute( q )
                 srcra = np.array( [ r[0] for r in rows ] )
                 srcdec = np.array( [ r[1] for r in rows ] )
                 srcflux = np.array( [ r[2] for r in rows ] )
@@ -292,19 +307,19 @@ class Positioner:
 
         try:
             objpos.insert()
+            return objpos
         except psycopg.errors.UniqueViolation():
             # This means that somebody else calculated and saved this
             # ObjectPosition between back when we made sure it didn't
             # exist and now.  In that case, all is well, we just wasted
             # a bit of effort.  Pull down the existing object and
-            # return that
-            existing = ( sess.query( ObjectPosition )
-                         .filter( ObjectPosition.object_id==obj._id )
-                         .filter( ObjectPosition.provenance_id==prov._id )
-                        ).all()
-            if len(existing) > 0:
-                return existing[0]
-            else:
-                raise RuntimeError( "This should never happen." )
-
-        return objpos
+            # return that.
+            with PGDB( dictcursor=True ) as pgdb:
+                rows = pgdb.execute( sql.SQL( "SELECT * FROM object_positions "
+                                              "WHERE object_id={objid} AND provenance_id={provid}" )
+                                     .format( objid=obj._id, provid=prov._id ) )
+                if len(rows) > 1:
+                    raise RuntimeError( f"Database corruption: multiple object_positions for object {obj._id} "
+                                        f"and provenance {prov._id}.  This should never happen." )
+                elif len(rows) == 1:
+                    return ObjectPosition.create( **(rows[0]) )

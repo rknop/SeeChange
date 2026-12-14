@@ -15,7 +15,6 @@ from models.base import ( Base,
                           HasProvenance,
                           SpatiallyIndexed,
                           HasBitFlagBadness,
-                          SmartSession,
                           PGDB )
 from models.cutouts import Cutouts
 from models.image import Image
@@ -56,11 +55,16 @@ class MeasurementSet( Base, HasProvenance, UUIDMixin, HasBitFlagBadness ):
     @property
     def measurements( self ):
         if self._measurements is None:
-            with SmartSession() as session:
-                self._measurements = list( session.scalars( sa.select( Measurements )
-                                                            .where( Measurements.measurementset_id == self._id )
-                                                            .order_by( Measurements.index_in_sources )
-                                                           ).all() )
+            q = sql.SQL( textwrap.dedent(
+                """\
+                SELECT * FROM measurements
+                WHERE measurementset_id={msid}
+                ORDER BY index_in_sources
+                """
+            ) ).format( msid=self.measurementset_id )
+            with PGDB( dictcursor=True) as pgdb:
+                rows = pgdb.execute( q )
+                self._measurements = [ Measurements.create(**row) for row in rows ]
         return self._measurements
 
     @measurements.setter
@@ -296,25 +300,28 @@ class Measurements(Base, UUIDMixin, SpatiallyIndexed, HasBitFlagBadness):
     @property
     def zp( self ):
         if self._zp is None:
-            isc = orm.aliased( image_subtraction_components )
-            with SmartSession() as session:
-                zps = ( session.query( ZeroPoint )
-                        .join( isc, isc.c.new_zp_id==ZeroPoint._id )
-                        .join( Image, Image._id==isc.c.image_id )
-                        .join( SourceList, SourceList.image_id==Image._id )
-                        .join( Cutouts, Cutouts.sources_id==SourceList._id )
-                        .join( MeasurementSet, MeasurementSet.cutouts_id==Cutouts._id )
-                        .filter( MeasurementSet._id==self.measurementset_id )
-                       ).all()
-            if len( zps ) > 1:
-                raise RuntimeError( "Found multiple zeropoints for Measurements, this shouldn't happen!" )
-            if len( zps ) == 0:
-                self._zp = None
-            else:
-                self._zp = zps[0]
-        if self._zp is None:
-            raise RuntimeError( "Couldn't find ZeroPoint for Measurements in the database.  Make sure the "
-                                "ZeroPoint is loaded." )
+            q = sql.SQL( textwrap.dedent(
+                """\
+                SELECT z.*
+                FROM zero_points z
+                INNER JOIN image_subtraction_components isc ON isc.new_zp_id=z._id
+                INNER JOIN images i ON i._id=isc.imaage_id
+                INNER JOIN source_lists s ON s.image_id=i._id
+                INNER JOIN cutouts c ON c.sources_id=s._id
+                INNER JOIN measurement_sets ms ON ms.cutouts_id=c._id
+                WHERE ms._id={msid}
+                """
+            ) ).format( msid=self.measurementset_id )
+            with PGDB( dictcursor=True ) as pgdb:
+                rows = pgdb.execute( q )
+                if len(rows) > 1:
+                    raise RuntimeError( "Found multiple zeropoints for Measurements, this shouldn't happen!" )
+                elif len(rows) == 0:
+                    raise RuntimeError( "Couldn't find ZeroPoint for Measurements in the database.  Make sure the "
+                                        "ZeroPoint is loaded." )
+                else:
+                    self._zp = ZeroPoint.create( **(rows[0]) )
+
         return self._zp
 
     # Normally, I wouldn't have a setter here, but because the query above is
@@ -585,7 +592,7 @@ class Measurements(Base, UUIDMixin, SpatiallyIndexed, HasBitFlagBadness):
             this for efficiency, or if the cutouts or detections aren't
             already in the database.
 
-        pgdb: PGDB, psycopg Connection, or psycopg Cursor (or, I suppose sqlalchemy Session, yuck), default None
+        pgdb: PGDB, psycopg Connection, or psycopg Cursor, default None
             Database connection.  If None, will open and close a new one.
 
         """

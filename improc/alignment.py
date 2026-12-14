@@ -21,7 +21,7 @@ import improc.scamp
 import improc.tools
 
 from models.base import FileOnDiskMixin, PGDB
-from models.provenance import Provenance
+from models.provenance import Provenance, CodeVersion
 from models.image import Image
 from models.source_list import SourceList
 from models.psf import PSF
@@ -136,16 +136,18 @@ class ParsImageAligner(Parameters):
 
 
 class ImageAligner:
-    """Align images.
+    # TODO needs to be moved to pipeline.  Needs to be updated for workflow refactor.
+    
+    _pars_class = ParsImageAligner
+    _process_name = 'alignment'    # Will also go into CODE_VERSION_DICT as 4 other things
+    _process_version = (0, 5, 0)
 
-    NOTE: Aligned images should not be saved to the database!
-
-    If we ever decide we want to do that, we have to deal with the image upstreams properly,
-    and indicating what is the alignment target vs. what is the thing that got warped.
-    Right now, the database doesn't have the structure for this.
-
-    """
     temp_images = []
+
+    @classmethod
+    def __class_init__( cls ):
+        for i in ( 'alignment.nowarp', 'alignment.extraction', 'alignment.astrocal', 'alignment.photocal' ):
+            CodeVersion.CODE_VERSION_DICT[ i ] = cls._process_version
 
     @classmethod
     def cleanup_temp_images( cls ):
@@ -158,6 +160,7 @@ class ImageAligner:
         cls.temp_images = []
 
     def __init__( self, **kwargs ):
+        raise NotImplementedError( "ImageAligner needs to be updated for workflow branch" )
         self.pars = ParsImageAligner( **kwargs )
 
     @staticmethod

@@ -7,7 +7,9 @@ import multiprocessing.pool
 import traceback
 import logging
 
-from models.base import SmartSession
+from psycopg import sql
+
+from models.base import PGDB
 from models.instrument import Instrument
 from models.provenance import Provenance
 from models.image import Image  # noqa: F401
@@ -198,7 +200,7 @@ class DECamRefFetcher:
         #   when the exposure was loaded, all the images were loaded too.  That's
         #   how things in here work, so that should be OK... I hope.)
         omitdexen = set()
-        with SmartSession() as sess:
+        with PGDB() as pgdb:
             for i in range( len(origexps) ):
                 # I know that sometimes this fails, so try it up
                 try:
@@ -209,8 +211,9 @@ class DECamRefFetcher:
                     if identifier in self.already_tried:
                         omitdexen.add()
                     else:
-                        existing = sess.query( Exposure ).filter( Exposure.origin_identifier==identifier ).all()
-                        if len(existing) > 0:
+                        rows = pgdb.execute( sql.SQL( "SELECT _id FROM exposures WHERE origin_identifier={oid}" )
+                                             .formt( oid=identifier ) )
+                        if len( rows ) > 0:
                             omitdexen.add( i )
 
         # Things that we need to download will go into usefuldexen

@@ -2,12 +2,13 @@ import time
 import uuid
 
 import numpy as np
+from psycopg import sql
 
 from util.logger import SCLogger
 
 from models.provenance import Provenance
 from models.fakeset import FakeSet, FakeAnalysis
-from models.base import SmartSession
+from models.base import PGDB
 from models.image import Image
 
 from pipeline.parameters import Parameters
@@ -177,8 +178,12 @@ class FakeInjector:
     generate an image with the injected fakes.
 
     """
-
+    self._pars_class = ParsFakeInjector
+    self._process_name = 'fakeinjection'
+    self._process_version = (0, 2, 0)
+    
     def __init__( self, **kwargs ):
+        raise NotImplementedError( "Needs to be updated for workflow branch")
         self.pars = ParsFakeInjector( **kwargs )
         self.has_recalculated = False
 
@@ -361,14 +366,12 @@ class FakeInjector:
             ds = self.create_new_datastore( origds, prov )
 
             # Look for an existing FakeSet
-
-            with SmartSession() as session:
-                fakes = ( session.query( FakeSet )
-                          .filter( FakeSet.zp_id==zp.id )
-                          .filter( FakeSet.provenance_id==prov.id )
-                         ).first()
-                if fakes is not None:
-                    ds.fakes = fakes
+            with PGDB( dictcursor=True ) as pgdb:
+                q = sql.SQL( "SELECT * FROM fake_sets WHERE zp_id={zpid} AND provenance_id={provid}"
+                            ).format( zpid=zp.id, provid=prov.id )
+                rows = pgdb.execute( q )
+                if len(rows) > 0:
+                    ds.fakes = [ FakeSet.create( **row ) for row in rows ]
                     return ds
 
             # Didn't find an existing fake set, so make one

@@ -91,6 +91,7 @@ CODE_ROOT = pathlib.Path( __file__ ).parent.parent.resolve()
 
 
 # This is a list of warnings that are categorically ignored in the pipeline. Beware:
+# TODO : needs updating?
 def setup_warning_filters():
     # ignore FITS file warnings
     warnings.filterwarnings('ignore', message=r'.*Removed redundant SIP distortion parameters.*')
@@ -126,8 +127,8 @@ def setup_warning_filters():
 setup_warning_filters()  # need to call this here and also call it explicitly when setting up tests
 
 _engine = None
-# _Session isn't actually a SQLAlchemy session, it's a sessionmaker
-_Session = None
+# # _Session isn't actually a SQLAlchemy session, it's a sessionmaker
+# _Session = None
 _psycopg_params = None
 
 
@@ -161,150 +162,147 @@ def _get_psycopg_params():
     return _psycopg_params
 
 
-def Session():
-    """Make a SQLAlchemy session.
+# def Session():
+#     """Make a SQLAlchemy session.
 
-    This is primarily intended for interactive sessions where you're
-    developing or testing.  In real code, you should use SmartSession in
-    a context manager ("with SmartSession(...) as sess: ... ").  In
-    fact, in real code, you should move towards using the PGDB context
-    manager and stop using SQLAlchemy at all.
+#     This is primarily intended for interactive sessions where you're
+#     developing or testing.  In real code, you should use SmartSession in
+#     a context manager ("with SmartSession(...) as sess: ... ").  In
+#     fact, in real code, you should move towards using the PGDB context
+#     manager and stop using SQLAlchemy at all.
 
-    Returns
-    -------
-    sqlalchemy.orm.session.Session
-        A session object that doesn't automatically close.
+#     Returns
+#     -------
+#     sqlalchemy.orm.session.Session
+#         A session object that doesn't automatically close.
 
-    """
-    global _Session, _engine
+#     """
+#     global _Session, _engine
 
-    if _Session is None:
-        params = _get_psycopg_params()
-        url = ( f'{params["engine"]}://{params["user"]}:{params["password"]}@{params["host"]}:{params["port"]}/'
-                f'{params["dbname"]}?client_encoding=utf8')
-        cfg = config.Config.get()
-        _engine = sa.create_engine( url,
-                                    future=True,
-                                    poolclass=sa.pool.NullPool,
-                                    connect_args={ "options": "-c timezone=UTC",
-                                                   "connect_timeout": cfg.value("db.sa_connect_timeout")
-                                                  }
-                                   )
-        _Session = sessionmaker(bind=_engine, expire_on_commit=False)
+#     if _Session is None:
+#         params = _get_psycopg_params()
+#         url = ( f'{params["engine"]}://{params["user"]}:{params["password"]}@{params["host"]}:{params["port"]}/'
+#                 f'{params["dbname"]}?client_encoding=utf8')
+#         cfg = config.Config.get()
+#         _engine = sa.create_engine( url,
+#                                     future=True,
+#                                     poolclass=sa.pool.NullPool,
+#                                     connect_args={ "options": "-c timezone=UTC",
+#                                                    "connect_timeout": cfg.value("db.sa_connect_timeout")
+#                                                   }
+#                                    )
+#         _Session = sessionmaker(bind=_engine, expire_on_commit=False)
 
-    session = _Session()
-    return session
+#     session = _Session()
+#     return session
 
 
-@contextmanager
-def SmartSession(*args):
-    """Return a Session() instance that may or may not be inside a context manager.
+# @contextmanager
+# def SmartSession(*args):
+#     """Return a Session() instance that may or may not be inside a context manager.
 
-    If a given input is already a session, just return that.
-    If all inputs are None, create a session that would
-    close at the end of the life of the calling scope.
+#     If a given input is already a session, just return that.
+#     If all inputs are None, create a session that would
+#     close at the end of the life of the calling scope.
 
-    For new code, use the PGDB() context manager, and start writing SQL
-    instead of using SQLAlchemy constructs.  (Issue #516.)
+#     For new code, use the PGDB() context manager, and start writing SQL
+#     instead of using SQLAlchemy constructs.  (Issue #516.)
 
-    """
-    global _engine
+#     """
+#     global _engine
 
-    for arg in args:
-        if isinstance(arg, sa.orm.session.Session):
-            yield arg
-            return
-        if arg is None:
-            continue
-        else:
-            raise TypeError(
-                "All inputs must be sqlalchemy sessions or None. "
-                f"Instead, got {args}"
-            )
+#     for arg in args:
+#         if isinstance(arg, sa.orm.session.Session):
+#             yield arg
+#             return
+#         if arg is None:
+#             continue
+#         else:
+#             raise TypeError(
+#                 "All inputs must be sqlalchemy sessions or None. "
+#                 f"Instead, got {args}"
+#             )
 
-    # none of the given inputs managed to satisfy any of the conditions...
-    # open a new session and close it when outer scope is done
-    with Session() as session:
-        try:
-            yield session
-        finally:
-            # Ideally the sesson just closes itself when it goes out of
-            # scope, and the database connection is dropped (since we're
-            # using NullPool), but that didn't always seem to be working;
-            # intermittently (and unpredictably) we'd be left with a
-            # dangling session that was idle in transaction, that would
-            # later cause database deadlocks because of the table locks we
-            # use.  It's probably depending on garbage collection, and
-            # sometimes the garbage doesn't get collected in time.  So,
-            # explicitly close and invalidate the session.
-            #
-            # NOTE -- this doesn't seem to have actually fixed the problem. :(
-            # I've tried to hack around it by putting a timeout on the locks
-            # with a retry loop.  Sigh.
-            #
-            # Even *that* doesn't seem to have fully fixed it.
-            # *Sometimes*, not reproducibly, there's a session that
-            # hangs around that is idle in transaction.  There must be
-            # some reference to it *somewhere* that's stopping it from
-            # getting garbage collected.  I really wish SQLA just closed
-            # the connection when I told it to.  I tried adding
-            # "session.rollback()" here, but then got all kinds of
-            # deatched instance errors trying to access objects later.
-            # It seems that rollback() subverts the session's
-            # expire_on_commit=False setting.
-            #
-            # OOO, ooo, here's an idea: just use SQL to rollback.  Hopefully
-            # SQLAlchemy won't realize what we're doing and won't totally
-            # undermine us for doing it.  (My god I hate SQLA.)
-            # (What I'm really trying to accomplish here is given that we
-            # seem to rarely have an idle session sitting around, make sure
-            # it's not in a transaction that will prevent table locks.)
-            #
-            # session.execute( sa.text( "ROLLBACK" ) )
-            #
-            # NOPE!  That didn't work.  If there was a previous
-            # exception, sqlalchemy catches that before it lets me run
-            # session.execute, saying I gotta rollback before doing
-            # anything else.  (There is irony here.)
-            #
-            # OK, lets try grabbing the connection from the session and
-            # manually rolling back with psycopg or whatever is
-            # underneath.  I'm not sure this will do what I want either,
-            # because I don't know if session.bind.raw_connection() gets
-            # me the connection that session is using, or if it gets
-            # another connection.  (If the latter, than this code is
-            # wholly gratuitous.)
-            #
-            # dbcon = session.bind.raw_connection()
-            # cursor = dbcon.cursor()
-            # cursor.execute( "ROLLBACK" )
+#     # none of the given inputs managed to satisfy any of the conditions...
+#     # open a new session and close it when outer scope is done
+#     with Session() as session:
+#         try:
+#             yield session
+#         finally:
+#             # Ideally the sesson just closes itself when it goes out of
+#             # scope, and the database connection is dropped (since we're
+#             # using NullPool), but that didn't always seem to be working;
+#             # intermittently (and unpredictably) we'd be left with a
+#             # dangling session that was idle in transaction, that would
+#             # later cause database deadlocks because of the table locks we
+#             # use.  It's probably depending on garbage collection, and
+#             # sometimes the garbage doesn't get collected in time.  So,
+#             # explicitly close and invalidate the session.
+#             #
+#             # NOTE -- this doesn't seem to have actually fixed the problem. :(
+#             # I've tried to hack around it by putting a timeout on the locks
+#             # with a retry loop.  Sigh.
+#             #
+#             # Even *that* doesn't seem to have fully fixed it.
+#             # *Sometimes*, not reproducibly, there's a session that
+#             # hangs around that is idle in transaction.  There must be
+#             # some reference to it *somewhere* that's stopping it from
+#             # getting garbage collected.  I really wish SQLA just closed
+#             # the connection when I told it to.  I tried adding
+#             # "session.rollback()" here, but then got all kinds of
+#             # deatched instance errors trying to access objects later.
+#             # It seems that rollback() subverts the session's
+#             # expire_on_commit=False setting.
+#             #
+#             # OOO, ooo, here's an idea: just use SQL to rollback.  Hopefully
+#             # SQLAlchemy won't realize what we're doing and won't totally
+#             # undermine us for doing it.  (My god I hate SQLA.)
+#             # (What I'm really trying to accomplish here is given that we
+#             # seem to rarely have an idle session sitting around, make sure
+#             # it's not in a transaction that will prevent table locks.)
+#             #
+#             # session.execute( sa.text( "ROLLBACK" ) )
+#             #
+#             # NOPE!  That didn't work.  If there was a previous
+#             # exception, sqlalchemy catches that before it lets me run
+#             # session.execute, saying I gotta rollback before doing
+#             # anything else.  (There is irony here.)
+#             #
+#             # OK, lets try grabbing the connection from the session and
+#             # manually rolling back with psycopg or whatever is
+#             # underneath.  I'm not sure this will do what I want either,
+#             # because I don't know if session.bind.raw_connection() gets
+#             # me the connection that session is using, or if it gets
+#             # another connection.  (If the latter, than this code is
+#             # wholly gratuitous.)
+#             #
+#             # dbcon = session.bind.raw_connection()
+#             # cursor = dbcon.cursor()
+#             # cursor.execute( "ROLLBACK" )
 
-            # ...even that doesn't seem to be solving the problem.
-            # The solution may end up being moving totally away from
-            # SQLAlchemy and using something that lets us actually
-            # control our database connections.
+#             # ...even that doesn't seem to be solving the problem.
+#             # The solution may end up being moving totally away from
+#             # SQLAlchemy and using something that lets us actually
+#             # control our database connections.
 
-            # OK, another thing to try.  See if expunging all objects
-            # lets me rollback.
-            session.expunge_all()
-            session.rollback()
+#             # OK, another thing to try.  See if expunging all objects
+#             # lets me rollback.
+#             session.expunge_all()
+#             session.rollback()
 
-            session.close()
-            session.invalidate()
+#             session.close()
+#             session.invalidate()
 
-            # ...I found myself still left with a dangling session.  Not
-            # a case of an explicit table lock, but where I wanted to do
-            # something (truncate tables in test cleanup) that the
-            # dangling session wasn't letting me do.  OMG I hate
-            # sqlalchemy with a burning passion.
+#             # ...I found myself still left with a dangling session.  Not
+#             # a case of an explicit table lock, but where I wanted to do
+#             # something (truncate tables in test cleanup) that the
+#             # dangling session wasn't letting me do.  OMG I hate
+#             # sqlalchemy with a burning passion.
 
 
 @contextmanager
 def PsycopgConnection( current=None ):
     """Get a direct psycopg3 connection to the database; use this in a with statement.
-
-    Useful if you don't want to fight with SQLAlchemy, e.g. if you
-    want to use table locks (see comment above in SmartSession).
 
     For new code, use the PGDB class (in a with block) instead of using
     this function.
@@ -424,13 +422,12 @@ class PGDB:
                # do things
 
         Where oldconnection can be, ideally, a PGDB, but can also be a
-        psycopg.Connection or a psycopg.Cursor.  (A sqlalchemy Session
-        will also work, but we're trying to phase that out.)  The passed
-        connection will be wrapped by this PGDB, and will *not* be
-        closed when the with block (as whoever opened it and started
-        this with block will still be expecting it to be there).  If
-        oldconnectoin is None, then a new connection is made, and closed
-        when the with block ends.
+        psycopg.Connection or a psycopg.Cursor.  The passed connection
+        will be wrapped by this PGDB, and will *not* be closed when the
+        with block (as whoever opened it and started this with block
+        will still be expecting it to be there).  If oldconnectoin is
+        None, then a new connection is made, and closed when the with
+        block ends.
 
         In the event that you're opening a new connection, it will retry
         the connection if it fails with a psycopg.OperationalError.
@@ -442,7 +439,7 @@ class PGDB:
 
         Parameters
         ----------
-          con : psycopg.Connection, psycopg.Cursor, PGDB, or (shudder) sa.orm.session.Session
+          con : psycopg.Connection, psycopg.Cursor, PGDB, or None
             If None (the default), will make a new connection, and will
             roll back and close it when done.  If not None, then will
             instead wrap this connection; when close() is called, or
@@ -479,13 +476,9 @@ class PGDB:
                 self.con = con
             elif isinstance( con, psycopg.Cursor ):
                 self.con = con.connection
-            elif isinstance( con, sa.orm.session.Session ):
-                SCLogger.debug( "FEAR/LOATHING: You're using a SQLAlchemy Session, still trying "
-                                "to make a PGDB from it (Issue #516)" )
-                self.con = con.connection().connection.driver_connection
             else:
-                raise TypeError( f"con must be None, a PGDB, a psycopg.Connection, a psycopg.Cursor, or a "
-                                 f"sa.orm.session.Session (shudder), not a {type(con)}" )
+                raise TypeError( f"con must be None, a PGDB, a psycopg.Connection, or a psycopg.Cursor, "
+                                 f"not a {type(con)}" )
             self._con_is_mine = False
         else:
             params = _get_psycopg_params().copy()
@@ -817,61 +810,61 @@ class SeeChangeBase:
                     setattr(self, key, value)
 
 
-    @classmethod
-    def _get_table_lock( cls, session, tablename=None ):
-        """Never use this.  The code that uses this is already written.  Use it and get Bobby Tablesed."""
+    # @classmethod
+    # def _get_table_lock( cls, session, tablename=None ):
+    #     """Never use this.  The code that uses this is already written.  Use it and get Bobby Tablesed."""
 
-        raise RuntimeError( "_get_table_lock is deprecated.  Issue #516." )
+    #     raise RuntimeError( "_get_table_lock is deprecated.  Issue #516." )
 
-        # This is kind of irritating.  I got the point where I was sure
-        # there were no deadlocks written into the code.  However,
-        # sometimes, unreproducibly, we'd get a deadlock when trying to
-        # LOCK TABLE because there was a dangling database session that
-        # was idle in transaction.  I can't figure out what was doing
-        # it, and my best hypothesis is that SQLAlchemy is relying on
-        # garbage collection to close database connections, even after a
-        # call to .invalidate() (which I added to
-        # SeeChangeBase.SmartSession).  Sometimes those connections didn't
-        # get garbaged collected before the process got to creating a lock.
-        #
-        # Probably can't figure it out without totally removing SQLAlchemy
-        # session management from the code base (and we've already done
-        # a big chunk of that, but the last bit would be painful), so work
-        # around it with gratuitous retries.
-        #
-        # ...and this still doesn't seem to be working.  I'm still getting
-        # timeouts after 16s of waiting.  But, after the thing dies
-        # (drops into the debugger with pytest --pdb), there are no
-        # locks in the database.  Somehow, somewhere, something is not
-        # releasing a database connection that has an idle transaction.
-        # The solution may be to move completely away from SQLAlchemy,
-        # which will mean rewriting even more code.
+    #     # This is kind of irritating.  I got the point where I was sure
+    #     # there were no deadlocks written into the code.  However,
+    #     # sometimes, unreproducibly, we'd get a deadlock when trying to
+    #     # LOCK TABLE because there was a dangling database session that
+    #     # was idle in transaction.  I can't figure out what was doing
+    #     # it, and my best hypothesis is that SQLAlchemy is relying on
+    #     # garbage collection to close database connections, even after a
+    #     # call to .invalidate() (which I added to
+    #     # SeeChangeBase.SmartSession).  Sometimes those connections didn't
+    #     # get garbaged collected before the process got to creating a lock.
+    #     #
+    #     # Probably can't figure it out without totally removing SQLAlchemy
+    #     # session management from the code base (and we've already done
+    #     # a big chunk of that, but the last bit would be painful), so work
+    #     # around it with gratuitous retries.
+    #     #
+    #     # ...and this still doesn't seem to be working.  I'm still getting
+    #     # timeouts after 16s of waiting.  But, after the thing dies
+    #     # (drops into the debugger with pytest --pdb), there are no
+    #     # locks in the database.  Somehow, somewhere, something is not
+    #     # releasing a database connection that has an idle transaction.
+    #     # The solution may be to move completely away from SQLAlchemy,
+    #     # which will mean rewriting even more code.
 
-        if tablename is None:
-            tablename = cls.__tablename__
+    #     if tablename is None:
+    #         tablename = cls.__tablename__
 
-        # Uncomment this next debug statement if debugging table locks
-        # SCLogger.debug( f"SeeChangeBase.upsert ({cls.__name__}) LOCK TABLE on {tablename}" )
-        sleeptime = 0.25
-        failed = False
-        while sleeptime < 16:
-            try:
-                session.connection().execute( sa.text( "SET lock_timeout TO '1s'" ) )
-                session.connection().execute( sa.text( f'LOCK TABLE {tablename}' ) )
-                break
-            except OperationalError:
-                sleeptime *= 2
-                if sleeptime >= 16:
-                    failed = True
-                    break
-                else:
-                    SCLogger.warning( f"Timeout waiting for lock on {tablename}, sleeping {sleeptime}s and retrying." )
-                    session.rollback()
-                    time.sleep( sleeptime )
-        if failed:
-            session.rollback()
-            SCLogger.error( f"Repeated failures getting lock on {tablename}." )
-            raise RuntimeError( f"Repeated failures getting lock on {tablename}." )
+    #     # Uncomment this next debug statement if debugging table locks
+    #     # SCLogger.debug( f"SeeChangeBase.upsert ({cls.__name__}) LOCK TABLE on {tablename}" )
+    #     sleeptime = 0.25
+    #     failed = False
+    #     while sleeptime < 16:
+    #         try:
+    #             session.connection().execute( sa.text( "SET lock_timeout TO '1s'" ) )
+    #             session.connection().execute( sa.text( f'LOCK TABLE {tablename}' ) )
+    #             break
+    #         except OperationalError:
+    #             sleeptime *= 2
+    #             if sleeptime >= 16:
+    #                 failed = True
+    #                 break
+    #             else:
+    #                 SCLogger.warning( f"Timeout waiting for lock on {tablename}, sleeping {sleeptime}s and retrying." )
+    #                 session.rollback()
+    #                 time.sleep( sleeptime )
+    #     if failed:
+    #         session.rollback()
+    #         SCLogger.error( f"Repeated failures getting lock on {tablename}." )
+    #         raise RuntimeError( f"Repeated failures getting lock on {tablename}." )
 
 
     def _get_cols_and_vals_for_insert( self ):
@@ -911,7 +904,7 @@ class SeeChangeBase:
         return cols, values
 
 
-    def insert( self, pgdb=None, session=None, nocommit=False, load_defaults=False ):
+    def insert( self, pgdb=None, nocommit=False, load_defaults=False ):
         """Insert the object into the database.
 
         Does not do any saving to disk, only saves the database record.
@@ -927,7 +920,7 @@ class SeeChangeBase:
 
         Parameters
         ----------
-          pgdb, session: PGDB, psycopg.Connection, psycogp.Cursor, or sqlalchemy Session, or None
+          pgdb: PGDB, psycopg.Connection, psycogp.Cursor, or None
             Usually you do not want to pass this; it's mostly for other
             upsert etc. methods that cascade to this.  The two things
             are synoyms; if both are given, pgdb takes precedence.
@@ -946,17 +939,7 @@ class SeeChangeBase:
 
         """
 
-        pgdb = pgdb if pgdb is not None else session
-
         _ = self.id    # Make sure id is generated
-
-        # Do this manually.  SQLAlchemy's Session.add was doing all
-        # kinds of stuff behind the scenes that made it impossible to
-        # really know what was happening to the database, was raising
-        # errors, and was generally doing all the things that make me
-        # wish that I had never even heard of SQLAlchemy in the first
-        # place.  We *want* an exception if we try to insert something
-        # that just already exists.
 
         cols, values = self._get_cols_and_vals_for_insert()
         subdict = { c: v for c,v in zip( cols, values ) if c != 'modified' }
@@ -981,7 +964,7 @@ class SeeChangeBase:
                 pgdb.commit()
 
 
-    def upsert( self, pgdb=None, session=None, load_defaults=False, nocommit=False ):
+    def upsert( self, pgdb=None, load_defaults=False, nocommit=False ):
         """Insert an object into the database, or update it if it's already there (using _id as the primary key).
 
         Will *not* update self's fields with server default values!
@@ -1001,7 +984,7 @@ class SeeChangeBase:
 
         Parameters
         ----------
-          pgdb, session: PGDB, psycopg.Connect, psycopg.Cursor, sa.orm.session.Session, or None
+          pgdb: PGDB, psycopg.Connect, psycopg.Cursor, or None
             Usually you don't want to pass this.  The two arguments are
             synonyms; if both are given, will use pgdb.
 
@@ -1011,25 +994,6 @@ class SeeChangeBase:
             will trigger an additional read from the database.)
 
         """
-
-        # Doing this manually because I don't think SQLAlchemy has a
-        #   clean and direct upsert statement.
-        #
-        # Used to do this with a lock table followed by search followed
-        #   by either an insert or an update.  However, SQLAlchemy
-        #   wasn't always closing connections when we told it to.
-        #   Sometimes, rarely and unreproducably, there was a lingering
-        #   connection in a transaction that caused lock tables to fail.
-        #   My hypothesis is that SQLAlchemy is relying on garbage
-        #   collection to *actually* close database connections, and I
-        #   have not found a way to say "no, really, close the
-        #   connection for this session right now".  So, as long as we
-        #   still use SQLAlchemy at all, locking tables is likely to
-        #   cause intermittent problems.
-        #
-        # (Doing this manually also has the added advantage of avoiding
-        #   sqlalchemy "add" and "merge" statements, so we don't have to
-        #   worry about whatever other side effects those things have.)
 
         _ = self.id   # Make sure that self._id is generated
         cols, values = self._get_cols_and_vals_for_insert()
@@ -1053,7 +1017,7 @@ class SeeChangeBase:
                     conflict=sql.SQL(",").join( sql.SQL(f"{{c}}=%({c})s").format( c=sql.Identifier(c) )
                                                 for c in conflictdict )
                    )
-        with PGDB( pgdb if pgdb is not None else session ) as pgdb:
+        with PGDB( pgdb ) as pgdb:
             pgdb.execute_nofetch( q, subdict )
             if not nocommit:
                 pgdb.commit()
@@ -1068,7 +1032,7 @@ class SeeChangeBase:
 
 
     @classmethod
-    def insert_list( cls, objects, pgdb=None, session=None, load_defaults=False, upsert=False, nocommit=False ):
+    def insert_list( cls, objects, pgdb=None, load_defaults=False, upsert=False, nocommit=False ):
         """Like upsert, but for a bunch of objects in a list, and tries to be sorta efficient about it.
 
         Do *not* use this with classes that have things like association
@@ -1094,10 +1058,10 @@ class SeeChangeBase:
         if not all( [ isinstance( o, cls ) for o in objects ] ):
             raise TypeError( f"{cls.__name__}.upsert_list: passed objects weren't all of this class!" )
 
-        if nocommit and ( pgdb is None ) and ( session is None ):
+        if nocommit and ( pgdb is None ):
             raise ValueError( "If you set nocommit=True, you must pass a pgdb" )
 
-        with PGDB( pgdb if pgdb is not None else session ) as pgdb:
+        with PGDB( pgdb ) as pgdb:
             for obj in objects:
                 _ = obj.id                 #  Make sure _id is generated
                 cols, values = obj._get_cols_and_vals_for_insert()
@@ -1142,7 +1106,7 @@ class SeeChangeBase:
 
 
     @classmethod
-    def upsert_list( cls, objects, pgdb=None, session=None, load_defaults=False ):
+    def upsert_list( cls, objects, pgdb=None, load_defaults=False ):
         """Like upsert, but for a bunch of objects in a list, and tries to be efficient about it.
 
         Do *not* use this with classes that have things like association
@@ -1159,7 +1123,7 @@ class SeeChangeBase:
 
         """
 
-        cls.insert_list( objects, pgdb=pgdb, session=session, load_defaults=load_defaults, upsert=True )
+        cls.insert_list( objects, pgdb=pgdb, load_defaults=load_defaults, upsert=True )
 
 
     def _delete_from_database( self, pgdb=None ):
@@ -1184,18 +1148,15 @@ class SeeChangeBase:
 
             pgdb.commit()
 
-        # Look how much easier this is when you don't have to spend a whole bunch of time
-        #  deciding if the object needs to be merged, expunged, etc. to a session
-
 
     def get_upstream_ids(self, pgdb=None):
         """Get a list of tuples of (type, id) for all direct upstreams of this object (non-recursive)."""
         raise NotImplementedError( f'get_upstream_ids not implemented for this {self.__class__.__name__}' )
 
-    def get_upstreams(self, nofile=False, pgdb=None, session=None):
+    def get_upstreams(self, nofile=False, pgdb=None):
         """Get all data products that were directly used to create this object (non-recursive)."""
         upstreams = []
-        with PGDB( pgdb if pgdb is not None else session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             upstream_info = self.get_upstream_ids( pgdb=pgdb )
             for cls, upid in upstream_info:
                 q = sql.SQL( "SELECT * FROM {tab} WHERE _id={objid}" ).format( tab=sql.Identifier(cls.__tablename__),
@@ -1210,10 +1171,10 @@ class SeeChangeBase:
         """Get a list of tuples of (type, id) for all direct downstreams of this object (non-recursive)."""
         raise NotImplementedError( f'get_downstream_ids not implemented for this {self.__class__.__name__}' )
 
-    def get_downstreams(self, pgdb=None, session=None):
+    def get_downstreams(self, pgdb=None):
         """Get all data products that were created directly from this object (non-recursive)."""
         downstreams = []
-        with PGDB( pgdb if pgdb is not None else session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             downstream_info = self.get_downstream_ids( pgdb )
             for cls, dwnid in downstream_info:
                 q = sql.SQL( "SELECT * FROM {tab} WHERE _id={objid}" ).format( tab=sql.Identifier(cls.__tablename__),
@@ -1269,10 +1230,7 @@ class SeeChangeBase:
         """Delete any data from disk, archive and the database.
 
         Use this to clean up an entry from all locations, as relevant
-        for the particular class.  Will delete the object from the DB
-        using the given session (or using an internal session).  If
-        using an internal session, commit must be True, to allow the
-        change to be committed before closing it.
+        for the particular class.  Will delete the object from the DB.
 
         This will silently continue if the file does not exist
         (locally or on the archive), or if it isn't on the database,
@@ -1299,6 +1257,10 @@ class SeeChangeBase:
         archive: bool
             If True, will also delete the file from the archive.
             Default is True.
+
+        pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or None
+            Database connection.  If None, a new one will be opened and
+            closed.
 
         """
 
@@ -2437,7 +2399,7 @@ class UUIDMixin:
 
 
     @classmethod
-    def get_by_id( cls, uuid, session=None, pgdb=None, **kwargs ):
+    def get_by_id( cls, uuid, pgdb=None, **kwargs ):
         """Get an object of the current class that matches the given uuid.
 
         Returns None if not found.
@@ -2447,9 +2409,8 @@ class UUIDMixin:
           uuid : UUID
             The id of the object you want
 
-          session, pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or sqlalchmey session
-            Will use pgdb if it's not None, else session.  If both are None,
-            makes and closes a new connection to the database.
+          pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or None
+            Database connection.
 
           **kwargs: further keywords are passed on to the object constructor
 
@@ -2462,7 +2423,7 @@ class UUIDMixin:
         # We will raise an exception here if the parameter uuid isn't a valid representation of a uuid
         uuid = asUUID( uuid )
 
-        with PGDB( (pgdb if pgdb is not None else session), dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             q = sql.SQL( "SELECT * FROM {table} WHERE _id=%(id)s" ).format( table=sql.Identifier(cls.__tablename__) )
             rows = pgdb.execute( q, { 'id': uuid } )
             if len(rows) == 0:
@@ -2478,7 +2439,7 @@ class UUIDMixin:
 
 
     @classmethod
-    def get_batch_by_ids( cls, uuids, session=None, pgdb=None, return_dict=False ):
+    def get_batch_by_ids( cls, uuids, pgdb=None, return_dict=False ):
         """Get objects whose ids are in the list uuids.
 
         Parameters
@@ -2486,9 +2447,9 @@ class UUIDMixin:
           uuids: UUID or list of UUID
             The object IDs whose corresponding objects you want.
 
-          session, pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or sqlalchemy session
-            Will use pgdb if it's not None, else session.  If both are None,
-            makes and closes a new connection to the database.
+          pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or None
+            Database connection.  If None (the default) makes and closes
+            a new connection to the database.
 
           return_dict: bool, default False
             If False, just return a list of objects.  If True, return a
@@ -2501,7 +2462,7 @@ class UUIDMixin:
         """
 
         uuids = listify( uuids )
-        with PGDB( (pgdb if pgdb is not None else session), dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             q = sql.SQL( "SELECT * FROM {tab} WHERE _id=ANY(ARRAY[{ids}])"
                         ).format( tab=sql.Identifier( cls.__tablename__ ),
                                   ids=sql.SQL(",").join(uuids) )
@@ -2525,7 +2486,7 @@ class UUIDMixin:
           values : *
             Either a sequence of values to match, or a single value to match.
 
-          pgdb : PGDB, psycopg.Connection, psycopg.Cursor, sqlalchemy session, or None
+          pgdb : PGDB, psycopg.Connection, psycopg.Cursor, or None
             Use this database connection; if None, makes and closes a new one.
 
         """
@@ -2616,7 +2577,7 @@ class SpatiallyIndexed:
 
 
     @classmethod
-    def at_ra_dec( cls, ra, dec, radius=1.0, session=None ):
+    def at_ra_dec( cls, ra, dec, radius=1.0, pgdb=None ):
         """Return all objects that are within radius arcsecnds of (ra,dec).
 
         Parmaeters
@@ -2630,7 +2591,7 @@ class SpatiallyIndexed:
           radius : float, default 1.0
             Radius in arcseconds of cone search
 
-          session : PGDB, psycopg.Connection, psycopg.Cursor, or Session
+          pgdb : PGDB, psycopg.Connection, psycopg.Cursor,
 
         Returns
         -------
@@ -2638,7 +2599,7 @@ class SpatiallyIndexed:
 
         """
 
-        with PGDB( session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             q = sql.SQL( "SELECT * FROM {tab} WHERE q3c_radial_query( ra, dec, {ra}, {dec}, {rad} )" )
             q = q.format( tab=sql.Identifier(cls.__tablename__), ra=ra, dec=dec, rad=radius/3600. )
             rows = pgdb.execute( q )
@@ -2883,7 +2844,7 @@ class FourCorners:
         return cls.find_containing( ra, dec, **kwargs )
 
     @classmethod
-    def _find_possibly_containing_temptable( cls, ra, dec, session, prov_id=None,
+    def _find_possibly_containing_temptable( cls, ra, dec, pgdb, prov_id=None,
                                              fromclause=None, provtable='i',
                                              corner="corner", limprefix="",
                                              temptable="temp_find_containing" ):
@@ -2902,7 +2863,7 @@ class FourCorners:
           ra, dec : float
              Coordinates to search for; decimal degrees.
 
-          session : sa.orm.session.Session or PGDB or psycopg.Connection or psycopg.Cursor
+          pgdb : PGDB, psycopg.Connection, or psycopg.Cursor
              Required here, otherwise the temp table would be useless.
 
           prov_id : str, list of str, or None
@@ -2933,9 +2894,9 @@ class FourCorners:
              Name of the temptable to write to.
 
         """
-        if not isinstance( session, ( sa.orm.session.Session, psycopg.Connection, psycopg.Cursor, PGDB ) ):
-            raise TypeError( f"session must be a sa.orm.session.Session, psycopg.Connection, psycopg.Cursor, or PGDB, "
-                             f"not a {type(session)}" )
+        if not isinstance( pgdb, ( PGDB, psycopg.Connection, psycopg.Cursor ) ):
+            raise TypeError( f"session must be a PGDB, psycopg.Connection, or psycopg.Cursor "
+                             f"not a {type(pgdb)}" )
 
         # Shouldn't need this, but just in case somebody gave us a wrapped RA:
         while ( ra < 0 ): ra += 360.
@@ -2972,14 +2933,14 @@ class FourCorners:
         ) ).format( ra=ra, dec=dec, fromclause=fromclause, provclause=provclause,
                     corner=sql.SQL(corner), temptable=sql.Identifier(temptable), limprefix=sql.SQL(limprefix) )
 
-        with PGDB( session ) as pgdb:
+        with PGDB( pgdb ) as pgdb:
             pgdb.execute_nofetch( sql.SQL( "DROP TABLE IF EXISTS {temptable}" )
                                   .format( temptable=sql.Identifier(temptable) ) )
             pgdb.execute_nofetch( q )
 
 
     @classmethod
-    def find_containing( cls, ra, dec, corner="corner", limprefix="", prov_id=None, session=None,
+    def find_containing( cls, ra, dec, corner="corner", limprefix="", prov_id=None, pgdb=None,
                          temptable="temp_find_containing" ):
         """Return all objects in this class that contain the given RA and Dec
 
@@ -3001,7 +2962,7 @@ class FourCorners:
           prov_id : str, list of str, or None
              If not None, search for objects with this provenance, or any of these provenances if a list.
 
-          session: sa.orm.session.Session, PGDB, psycopg.Connection, psycopg.Cursor, or None
+          pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or None
 
           temptable: str, default "temp_find_containing"
              Name of an internally used temporary table.
@@ -3026,7 +2987,7 @@ class FourCorners:
         # (which *are* indexed) to greatly reduce the number of things
         # we'll q3c_poly_query.
 
-        with PGDB( session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             cls._find_possibly_containing_temptable( ra, dec, pgdb, prov_id=prov_id,
                                                      corner=corner, limprefix=limprefix,
                                                      temptable=temptable )
@@ -3051,7 +3012,7 @@ class FourCorners:
 
 
     @classmethod
-    def _find_potential_overlapping_temptable( cls, fcobj, session, prov_id=None,
+    def _find_potential_overlapping_temptable( cls, fcobj, pgdb, prov_id=None,
                                                fromclause=None, provtable='i',
                                                corner="corner", limprefix="",
                                                temptable="temp_find_overlapping" ):
@@ -3070,7 +3031,7 @@ class FourCorners:
         ----------
           fcobj : FourCorners
 
-          session : sa.orm.session.Session or PGDB or psycopg.Connection or psycopg.Cursor
+          pgdb : PGDB or psycopg.Connection or psycopg.Cursor
              Required here, otherwise the temp table would be useless.
 
           prov_id: str, list of str, or None
@@ -3095,9 +3056,9 @@ class FourCorners:
         fromclause = cls._fromclause( fromclause )
         provclause = cls._provclause( prov_id, provtable )
 
-        if not isinstance( session, ( sa.orm.session.Session, psycopg.Connection, psycopg.Cursor, PGDB ) ):
-            raise TypeError( f"session must be a sa.orm.session.Session, psycopg.Connection, psycopg.Cursor, or PGDB, "
-                             f"not a {type(session)}" )
+        if not isinstance( pgdb, ( PGDB, psycopg.Connection, psycopg.Cursor ) ):
+            raise TypeError( f"pgdb must be a PGDB, psycopg.Connection, or psycopg.Cursor, "
+                             f"not a {type(pgdb)}" )
 
         # All kinds of special cases (everything from the first OR
         # onwards) below to deal with the the case where RA crosses 0
@@ -3144,14 +3105,14 @@ class FourCorners:
                     temptable=sql.Identifier(temptable), provclause=provclause, fromclause=fromclause,
                     corner=sql.SQL(corner), limprefix=sql.SQL(limprefix) )
 
-        with PGDB( session ) as pgdb:
+        with PGDB( pgdb ) as pgdb:
             pgdb.execute_nofetch( sql.SQL( "DROP TABLE IF EXISTS {temptable}" )
                                   .format( temptable=sql.Identifier(temptable) ) )
             pgdb.execute_nofetch( q )
 
 
     @classmethod
-    def find_potential_overlapping( cls, fcobj, prov_id=None, session=None,
+    def find_potential_overlapping( cls, fcobj, prov_id=None, pgdb=None,
                                     corner="corner", limprefix="", temptable="temp_find_overlapping" ):
         """Return all objects of this class that *might* overlap FourCorners object fcobj.
 
@@ -3181,14 +3142,14 @@ class FourCorners:
              Don't use this.  Used internally by subclasses. Passed on
              to _find_potential_overlapping_temptable.
 
-          session: sa.orm.session.Session, PGDB, psycopg,Connection, or psycopg.Cursor
+          pgdb: PGDB, psycopg,Connection, or psycopg.Cursor
 
         Returns
         -------
           The result of a sess.scalars(...).all() with members of this class.
 
         """
-        with PGDB( session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             cls._find_potential_overlapping_temptable( fcobj, pgdb, prov_id=prov_id,
                                                        corner=corner, limprefix=limprefix )
             rows = pgdb.execute( sql.SQL( "SELECT i.* FROM {tab} i INNER JOIN {temptable} t ON i._id=t._id" )
@@ -3377,18 +3338,18 @@ class FourCornersWithGood( FourCorners ):
 
 
     @classmethod
-    def find_containing_siobj( cls, siobj, session=None, corner="good", limprefix="good_" ):
-        return FourCorners.find_containing_siobj( cls, siobj, session=session, corner=corner, limprefix=limprefix )
+    def find_containing_siobj( cls, siobj, pgdb=None, corner="good", limprefix="good_" ):
+        return FourCorners.find_containing_siobj( cls, siobj, pgdb=pgdb, corner=corner, limprefix=limprefix )
 
     @classmethod
-    def find_containing( cls, ra, dec, corner="good", limprefix="good_", prov_id=None, session=None ):
+    def find_containing( cls, ra, dec, corner="good", limprefix="good_", prov_id=None, pgdb=None ):
         return FourCorners.find_containing( cls, ra, dec, corner=corner, limprefix=limprefix,
-                                            prov_id=prov_id, session=session )
+                                            prov_id=prov_id, pgdb=pgdb )
 
 
     @classmethod
-    def find_potentialy_overlapping( cls, fcobj, prov_id=None, session=None, corner="good", limprefix="good_" ):
-        return FourCorners.find_potentially_overlapping( cls, fcobj, prov_id=prov_id, session=session,
+    def find_potentialy_overlapping( cls, fcobj, prov_id=None, pgdb=None, corner="good", limprefix="good_" ):
+        return FourCorners.find_potentially_overlapping( cls, fcobj, prov_id=prov_id, pgdb=pgdb,
                                                          corner=corner, limprefix=limprefix )
 
     @classmethod
@@ -3636,7 +3597,7 @@ class HasBitFlagBadnessButNoUpstream:
         if hasattr( self, '_upstream_bitflag' ):
             self._upstream_bitflag = 0
 
-    def update_downstream_badness(self, session=None, commit=True, _objbank=None):
+    def update_downstream_badness(self, pgdb=None, commit=True, _objbank=None):
         """Send a recursive command to update all downstream objects that have bitflags.
 
         Since this function is called recursively, it always updates the
@@ -3644,14 +3605,15 @@ class HasBitFlagBadnessButNoUpstream:
         object's immediate upstreams, before calling the same function on all
         downstream objects.
 
-        If session=None and commit=False an exception is raised.
+        If pgdb=None and commit=False an exception is raised.
 
         Parameters
         ----------
-        session: PGDB, psycopg.Connection, psycopg.Cursor, or sqlalchemy Session (default None)
-            The session to use for the update. If None, will open a new session,
-            which will also close at the end of the call. In that case, must
-            provide commit=True to commit the changes,
+        pgdb: PGDB, psycopg.Connection, or psycopg.Cursor, default None
+            The database connnection to use for the update. If None,
+            will open a new connection, which will also close at the end
+            of the call. In that case, must provide commit=True to
+            commit the changes,
 
         commit: bool (default True)
             Whether to commit the changes to the database.
@@ -3661,8 +3623,8 @@ class HasBitFlagBadnessButNoUpstream:
 
         """
 
-        if ( session is None ) and ( not commit ):
-            raise ValueError( "Must either pass a session, or set commit to True." )
+        if ( pgdb is None ) and ( not commit ):
+            raise ValueError( "Must either pass a pgdb, or set commit to True." )
 
         # Keep an object bank so we don't have to keep regetting stuff from the database in recursive calls.
         # (...though would that happne?  Not sure, would have to think about the possible upstream/downstream
@@ -3673,7 +3635,7 @@ class HasBitFlagBadnessButNoUpstream:
         if _objbank is None:
             _objbank = {}
 
-        with PGDB(session) as pgdb:
+        with PGDB( pgdb ) as pgdb:
             if self.id not in _objbank.keys():
                 _objbank[ self.id ] = self
             elif self is not _objbank[ self.id ]:
@@ -3711,7 +3673,7 @@ class HasBitFlagBadnessButNoUpstream:
                     ):
                     if downstream_id not in _objbank:
                         _objbank[ downstream_id ] = downstream_model.get_by_id( downstream_id, pgdb=pgdb )
-                    _objbank[ downstream_id ].update_downstream_badness( session=pgdb, commit=False, _objbank=_objbank )
+                    _objbank[ downstream_id ].update_downstream_badness( pgdb=pgdb, commit=False, _objbank=_objbank )
 
 
             if commit:

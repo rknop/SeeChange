@@ -167,7 +167,7 @@ class Reference(Base, UUIDMixin, HasProvenance, HasBitFlagBadness):
         self._zp = None
 
 
-    def _load_ref_data_products(self, always_reload=False, pgdb=None, session=None):
+    def _load_ref_data_products(self, always_reload=False, pgdb=None):
         """Load the (SourceList, Background, PSF, WorldCoordinates, Zeropoint) assocated with self.image_id
 
         Only works if the all of the upstream dataproducts (image,
@@ -179,7 +179,7 @@ class Reference(Base, UUIDMixin, HasProvenance, HasBitFlagBadness):
 
         if always_reload or ( getattr( self, x ) is None for x in ( '_zp', '_wcs', '_sources',
                                                                     '_image', '_psf', '_bg' ) ):
-            with PGDB( pgdb if pgdb is not None else session, dictcursor=True ) as pgdb:
+            with PGDB( pgdb, dictcursor=True ) as pgdb:
                 if always_reload or ( self._zp is None ):
                     self._zp = ZeroPoint.get_by_id( self.zp_id, pgdb=pgdb )
                 if always_reload or ( self._wcs is None ):
@@ -236,8 +236,7 @@ class Reference(Base, UUIDMixin, HasProvenance, HasBitFlagBadness):
             refset=None,
             provenance_ids=None,
             skip_bad=True,
-            pgdb=None,
-            session=None
+            pgdb=None
     ):
         """Find all references in the specified part of the sky, with the given filter.
         Can also match specific provenances and will (by default) not return bad references.
@@ -321,21 +320,15 @@ class Reference(Base, UUIDMixin, HasProvenance, HasBitFlagBadness):
         skip_bad: bool
             Whether to skip bad references. Default is True.
 
-        pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or sa Session, optional
-            The database session to use.
-            If not given, will open a session and close it at end of function.
-
-        session: PGDB, psycopg.Connection, psycopg.Cursor, or sa Session, optional
-            Synonym for pgdb.  If you give both, will use pgdb if it's not None, else
-            session.
+        pgdb: PGDB, psycopg.Connection, or psycopg.Cursor, optional
+            The database connection to use.  If not given, will open a
+            connection and close it at end of function.
 
         Returns
         -------
           list of Reference, list of Image
 
         """
-
-        pgdb = pgdb if pgdb is not None else session
 
         radecgiven = ( ra is not None ) or ( dec is not None )
         areagiven = ( ( image is not None ) or ( wcs is not None )
@@ -350,7 +343,7 @@ class Reference(Base, UUIDMixin, HasProvenance, HasBitFlagBadness):
 
         fcobj = None
 
-        with PGDB( session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             # Mode 1 : target / section_id
 
             if targetgiven:

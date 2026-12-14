@@ -755,11 +755,8 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
 
         self._instrument_object = None
 
-        # this_object_session = orm.Session.object_session(self)
-        # if this_object_session is not None:  # if just loaded, should usually have a session!
-        #     self.load_upstream_products(this_object_session)
 
-    def insert( self, pgdb=None, session=None, nocommit=False, load_defaults=False ):
+    def insert( self, pgdb=None, nocommit=False, load_defaults=False ):
         """Add the Image object to the database.
 
         In any events, if there are no exceptions, self.id will be set upon
@@ -771,7 +768,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
 
         Parameters
         ----------
-          pgdb, session: PGDB, psycopg.Connection, psycogp.Cursor, or sqlalchemy Session, or None
+          pgdb: PGDB, psycopg.Connection, or psycogp.Cursor, default None
             Usually you do not want to pass this; it's mostly for other
             upsert etc. methods that cascade to this.  The two things
             are synonyms; if both are given, pgdb takes precedence.
@@ -785,7 +782,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
 
         """
 
-        with PGDB( pgdb if pgdb is not None else session ) as pgdb:
+        with PGDB( pgdb ) as pgdb:
             SeeChangeBase.insert( self, pgdb=pgdb, nocommit=True, load_defaults=load_defaults )
 
             if self.is_coadd:
@@ -839,8 +836,8 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
                 pgdb.commit()
 
 
-    def upsert( self, pgdb=None, session=None, load_defaults=False, nocommit=False ):
-        with PGDB( pgdb if pgdb is not None else session ) as pgdb:
+    def upsert( self, pgdb=None, load_defaults=False, nocommit=False ):
+        with PGDB( pgdb ) as pgdb:
             SeeChangeBase.upsert( self, pgdb=pgdb, load_defaults=load_defaults, nocommit=True )
 
             # For all the associated tables, if *all* the various underscore
@@ -1745,7 +1742,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
              the image, an exception will be raised.  Set this to True
              to instead just have it pull in that limit.
 
-          pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or sa Session, default None
+          pgdb: PGDB, psycopg.Connection, or psycopg.Cursor, default None
              Database connection to use.  If not given, will open and
              close a new one if one is needed.
 
@@ -2888,7 +2885,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
 
         return_wcs: bool, default False
 
-        pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or sa Session, default None
+        pgdb: PGDB, psycopg.Connection, or psycopg.Cursor, default None
             Database connection to use.  If not given, will open and close a new one.
 
         Returns
@@ -2949,7 +2946,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
 
                     if provenance_ids_are_zp:
                         WorldCoordinates._find_possibly_containing_temptable(
-                            ra, dec, session=pgdb, prov_id=provenance_ids, corner=corner, limprefix=limprefix,
+                            ra, dec, pgdb=pgdb, prov_id=provenance_ids, corner=corner, limprefix=limprefix,
                             fromclause=( "FROM world_coordinates i\n"
                                          "INNER JOIN zero_points z ON z.wcs_id=i._id" ),
                             provtable='z',
@@ -2957,7 +2954,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
                         )
                     else:
                         WorldCoordinates._find_possibly_containing_temptable(
-                            ra, dec, session=pgdb, prov_id=provenance_ids, corner=corner, limprefix=limprefix,
+                            ra, dec, pgdb=pgdb, prov_id=provenance_ids, corner=corner, limprefix=limprefix,
                             temptable=f"temp_find_containing_{barf}" )
 
                     pgdb.execute_nofetch(
@@ -2977,7 +2974,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
                     searchtable = f"temp_find_image_1_{barf}"
 
                 else:
-                    Image._find_possibly_containing_temptable( ra, dec, session=pgdb, prov_id=provenance_ids,
+                    Image._find_possibly_containing_temptable( ra, dec, pgdb=pgdb, prov_id=provenance_ids,
                                                                temptable=f"temp_find_containing_{barf}" )
                     searchtable = f"temp_find_containing_{barf}"
 
@@ -3026,7 +3023,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
 
                     if provenance_ids_are_zp:
                         WorldCoordinates._find_potential_overlapping_temptable(
-                            fcobj, session=pgdb, prov_id=provenance_ids, corner=corner, limprefix=limprefix,
+                            fcobj, pgdb=pgdb, prov_id=provenance_ids, corner=corner, limprefix=limprefix,
                             fromclause=( "FROM world_coordinates i\n"
                                          "INNER JOIN zero_points z ON z.wcs_id=i._id" ),
                             provtable='z',
@@ -3034,7 +3031,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
                         )
                     else:
                         WorldCoordinates._find_possibly_containing_temptable(
-                            fcobj, session=pgdb, prov_id=provenance_ids, corner=corner, limprefix=limprefix,
+                            fcobj, pgdb=pgdb, prov_id=provenance_ids, corner=corner, limprefix=limprefix,
                             temptable=f"temp_find_overlapping_{barf}" )
 
                     pgdb.execute_nofetch(
@@ -3054,7 +3051,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
                     searchtable = f"temp_find_image_2_{barf}"
 
                 else:
-                    Image._find_potential_overlapping_temptable( fcobj, session=pgdb, prov_id=provenance_ids,
+                    Image._find_potential_overlapping_temptable( fcobj, pgdb=pgdb, prov_id=provenance_ids,
                                                                  temptable=f"temp_find_overlapping_{barf}" )
                     searchtable = f"temp_find_overlapping_{barf}"
             else:
@@ -3258,7 +3255,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
                 from models.zero_point import ZeroPoint
                 zps = { k: ZeroPoint(**v) for k, v in zps.items() }
 
-        # Should we delete temp tables?  They ought to get dropped automatically when the session closes.
+        # Should we delete temp tables?  They ought to get dropped automatically when the connection closes.
 
         # Fourth: remove things with too small overlap fraction if relevant
 
@@ -3288,7 +3285,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
 
 
     @staticmethod
-    def get_coadd_from_components(zps, prov_id=None, pgdb=None, session=None):
+    def get_coadd_from_components(zps, prov_id=None, pgdb=None):
         """Finds the combined image with a given provenance that was made from exactly a list of images.
 
         (The zeropoints point back to wcs which point to sources which point to images.)
@@ -3310,7 +3307,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
             prov_id = prov_id.id
         zpids = [ i.id if isinstance(i, ZeroPoint) else asUUID(i) for i in zps ]
 
-        with PGDB( pgdb if pgdb is not None else session, dictcursor=True ) as pgdb:
+        with PGDB( pgdb, dictcursor=True ) as pgdb:
             pgdb.execute( "DROP TABLE IF EXISTS temp_image_from_upstreams" )
 
             # First get a list of candidate coadd images that are ones whose upstreams
@@ -3354,7 +3351,7 @@ class Image(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SpatiallyIndexed, F
             elif len(rows) == 0:
                 return None
             else:
-                return Image.get_by_id( rows[0]['imgid'], session=session )
+                return Image.get_by_id( rows[0]['imgid'], pgdb=pgdb )
 
 
     @property

@@ -12,7 +12,7 @@ from models.provenance import Provenance
 from models.instrument import Instrument
 from models.image import Image
 from models.datafile import DataFile
-from util.util import asUUID
+from util.util import asUUID, DatabaseCorruptionError
 
 
 calibset_datafile_or_image_id = sa.Table(

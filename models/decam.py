@@ -11,9 +11,9 @@ import pandas
 import astropy.time
 from astropy.io import fits
 
-import sqlalchemy as sa
+from psycopg import sql
 
-from models.base import SmartSession, FileOnDiskMixin
+from models.base import PGDB, FileOnDiskMixin
 from models.exposure import Exposure
 from models.knownexposure import KnownExposure
 from models.instrument import Instrument, InstrumentOrientation, SensorSection
@@ -560,14 +560,13 @@ class DECam(Instrument):
                                                          ):
                 SCLogger.debug( "decam._get_default_calibrator: received lock on all chips for linearity file" )
 
-                with SmartSession() as dbsess:
-                    # Gotta check to see if the file was there from
-                    # something that didn't go all the way through
-                    # before, or if it was downloaded by another process
-                    # while we were waiting for the
-                    # calibfile_downloadlock
-                    datafile = dbsess.scalars(sa.select(DataFile).where(DataFile.filepath == str(filepath))).first()
-                    # TODO: what happens if the provenance doesn't match??
+                # Gotta check to see if the file was there from
+                # something that didn't go all the way through
+                # before, or if it was downloaded by another process
+                # while we were waiting for the
+                # calibfile_downloadlock
+                datafile = DataFile.get_by_field_value( 'filepath', str(filepath) )
+                # TODO: what happens if the provenance doesn't match??
 
                 if datafile is None:
                     retry_download( url, fileabspath )
@@ -580,36 +579,35 @@ class DECam(Instrument):
                 # because somebody else may have created it while we were waiting for
                 # the calibfile_downloadlock.  No race condition here, because nobody
                 # else can muck with this table while we have the calibfile_downloadlock.
-                with SmartSession() as dbsess:
-                    for ssec in self._chip_radec_off.keys():
-                        if ( dbsess.query( CalibratorFile )
-                             .filter( CalibratorFile.type=='linearity' )
-                             .filter( CalibratorFile.calibrator_set=='externally_supplied' )
-                             .filter( CalibratorFile.flat_type.is_(None) )
-                             .filter( CalibratorFile.instrument=='DECam' )
-                             .filter( CalibratorFile.sensor_section==ssec )
-                             .filter( CalibratorFile.datafile_id==datafile.id ) ).count() == 0:
-                            calfile = CalibratorFile( type='linearity',
-                                                      calibrator_set="externally_supplied",
-                                                      flat_type=None,
-                                                      instrument='DECam',
-                                                      sensor_section=ssec,
-                                                      datafile_id=datafile.id
-                                                     )
-                            calfile.insert( session=dbsess )
-
+                with PGDB( dictcursor=True ) as pgdb:
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT * FROM calibrator_files
+                        WHERE _type={caltype}
+                          AND calibrator_set='externally_supplied'
+                          AND _flat_type IS NULL
+                          AND instrument='DECam'
+                          AND sessor_section={ssec}
+                          AND datafile_id={dfid}
+                        """
+                    ) ).format( caltype=CalibratorTypeConverter.to_int('linearity'),
+                                ssec=section, dfid=datafile.id )
+                    rows = pgdb.execute( q )
+                    if len(rows) == 0:
+                        calfile = CalibratorFile( type='linearity',
+                                                  calibrator_set="externally_supplied",
+                                                  flat_type=None,
+                                                  instrument='DECam',
+                                                  sensor_section=section,
+                                                  datafile_id=datafile.id
+                                                 )
+                        calfile.insert( pgdb=pgdb )
                     # Finally pull out the right entry for the sensor section we were actually asked for
-                    calfile = ( dbsess.query( CalibratorFile )
-                                .filter( CalibratorFile.type=='linearity' )
-                                .filter( CalibratorFile.calibrator_set=='externally_supplied' )
-                                .filter( CalibratorFile.flat_type.is_(None) )
-                                .filter( CalibratorFile.instrument=='DECam' )
-                                .filter( CalibratorFile.sensor_section==section )
-                                .filter( CalibratorFile.datafile_id==datafile._id )
-                               ).first()
-                    if calfile is None:
+                    rows = pgdb.execute( q )
+                    if len(rows) == 0:
                         raise RuntimeError( "Failed to get default calibrator file for DECam linearity; "
                                             "you should never see this error." )
+                    calfile = CalibratorFile.create( **(rows[0]) )
             SCLogger.debug( f"decam_get_default_calibrator: releasing lock for {self.name} on all chips "
                             f"for linearity file {os.path.basename(filepath)}" )
         else:
@@ -632,20 +630,29 @@ class DECam(Instrument):
 
                 # Gotta check to see if the file was there because another process pulled
                 #   it down while we were waiting for the lock.
-                with SmartSession() as session:
-                    image = session.query( Image ).filter( Image.filepath==str(filepath) ).first()
+                with PGDB( dictcursor=True ) as pgdb:
+                    image = Image.get_by_field_value( 'filepath', str(filepath), pgdb=pgdb )
                     if image is not None:
-                        calfile = ( session.query( CalibratorFile )
-                                    .filter( CalibratorFile.type==calibtype )
-                                    .filter( CalibratorFile.calibrator_set=='externally_supplied' )
-                                    .filter( CalibratorFile.flat_type==('externally_supplied'
-                                                                        if calibtype=='flat' else None) )
-                                    .filter( CalibratorFile.instrument=='DECam' )
-                                    .filter( CalibratorFile.sensor_section==section )
-                                    .filter( CalibratorFile.image_id==image.id ) )
-                        if calfile is None:
+                        q = sql.SQL( textwrap.dedent(
+                            """\
+                            SELECT * FROM calibrator_files
+                            WHERE _type={calibtype}
+                              AND calibrator_set='externally_supplied'
+                              AND _flat_type{flattypecond}
+                              AND instrument='DECam'
+                              AND sensor_section={ssec}
+                              AND image_id={imid}
+                            """
+                        ) ).format( calibtype=CalibratorTypeConverter.to_int( calibtype ),
+                                    ssec=section, imid=image.id,
+                                    flattypecond=sql.SQL( "='externally_supplied'" if calibtype=='flat'
+                                                          else " IS NULL" ) )
+                        rows = pgdb.execute( q )
+                        if len(rows) == 0:
                             raise RuntimeError( f"Image {filepath} exists, but the corresponding CalibratorFile "
                                                 f"does not exist." )
+                        calfile = CalibratorFile.create( **(rows[0]) )
+
                 if image is None:
                     retry_download( url, fileabspath )
 
@@ -762,7 +769,7 @@ class DECam(Instrument):
 
 
     def _commit_exposure( self, origin_identifier, expfile, obs_type='Sci', proc_type='raw',
-                          preproc_bitflag=0, wtfile=None, flgfile=None, session=None ):
+                          preproc_bitflag=0, wtfile=None, flgfile=None, pgdb=None ):
         """Add to the Exposures table in the database an exposure downloaded from NOIRLab.
 
         Used internally by acquire_and_commit_origin_exposure and
@@ -783,14 +790,17 @@ class DECam(Instrument):
           Bitflag specifying which preprocessing steps are done.  If
           this is non-zero, then wtfile and flgfile are required.
 
-        session : Session
-          Optional database session
+        pgdb : PGDB, psycopg.Connection, or psycopg.Cursor
+          Optional database connection
 
         Returns
         -------
         Exposure, which has been saved to the disk and archive, and loaded into the database
 
         """
+
+        _pgdb = pgdb
+        
         # outdir = pathlib.Path( FileOnDiskMixin.local_path )
 
         # This import is here rather than at the top of the file
@@ -838,18 +848,21 @@ class DECam(Instrument):
         # pipeline/pipeline_exposure_launcher.py, we'll have a single
         # process dealing with a given exposure, so this shouldn't come
         # up much.
-        with SmartSession( session ) as dbsess:
-            q = ( dbsess.query( Exposure )
-                  .filter( Exposure.instrument == 'DECam' )
-                  .filter( Exposure.origin_identifier == origin_identifier )
-                 )
-            if q.count() > 1:
-                raise RuntimeError( f"Database error: got more than one Exposure "
-                                    f"with origin_identifier {origin_identifier}" )
-            existing = q.first()
-            if existing is not None:
+        with PGDB( _pgdb, dictcursor=True ) as pgdb:
+            rows = pgdb.execute( sql.SQL( textwrap.dedent(
+                """\
+                SELECT * FROM exposures
+                WHERE instrument='DECam'
+                  AND origin_identifier={oid}
+                """
+            ) ).format( oid=origin_identifier ) )
+            if len(rows) > 1:
+                raise util.util.DatabaseCorruptionError( 'exposures', len(rows),
+                                                         { 'origin_identifier': origin_identifier } )
+            elif len(rows) == 1:
                 raise FileExistsError( f"Exposure with origin identifier {origin_identifier} "
                                        f"already exists in the database. ({existing.filepath})" )
+
             if obs_type not in obstypemap:
                 SCLogger.warning( f"DECam obs_type {obs_type} not known, assuming Sci" )
                 obs_type = 'Sci'
@@ -875,7 +888,7 @@ class DECam(Instrument):
                 expobj.save( expfile )
             else:
                 expobj.save( expfile, wtfile, flgfile )
-            expobj.insert( session=dbsess )
+            expobj.insert( pgdb=pgdb )
 
         return expobj
 
@@ -1147,17 +1160,21 @@ class DECam(Instrument):
 
         if skip_known_exposures:
             identifiers = [ pathlib.Path( f ).name for f in files.archive_filename.values ]
-            with SmartSession() as session:
-                ke = session.query( KnownExposure ).filter( KnownExposure.identifier.in_( identifiers ) ).all()
-            existing = [ i.identifier for i in ke ]
+            with PGDB() as pgdb:
+                rows = pgdb.execute( sql.SQL( "SELECT identifier FROM known_exposures "
+                                              "WHERE identifier=ANY(ARRAY[{ids}])" )
+                                     .format( ids=sql.SQL(",").join(identifiers) ) )
+            existing = [ row[0] for row in rows ]
             keep = [ i not in existing for i in identifiers ]
             files = files[keep].reset_index( drop=True )
 
         if skip_exposures_in_database:
             identifiers = [ pathlib.Path( f ).name for f in files.archive_filename.values ]
-            with SmartSession() as session:
-                exps = session.query( Exposure ).filter( Exposure.origin_identifier.in_( identifiers ) ).all()
-            existing = [ i.origin_identifier for i in exps ]
+            with PGDB() as pgdb:
+                rows = pgdb.execute( sql.SQL( "SELECT origin_identifier FROM exposrues "
+                                              "WHERE origin_identifier=ANY(ARRAY[{ids}])" )
+                                     .format( ids=sql.SQL(",").join(identifiers) ) )
+            existing = [ row[0] for row in rows ]
             keep = [ i not in existing for i in identifiers ]
             files = files[keep].reset_index( drop=True )
 
@@ -1228,7 +1245,7 @@ class DECamOriginExposures:
                                 hold=False,
                                 skip_loaded_exposures=True,
                                 skip_duplicates=True,
-                                session=None):
+                                pgdb=None):
         """See InstrumentOriginExposures.add_to_known_exposures"""
 
         if indexes is None:
@@ -1236,7 +1253,7 @@ class DECamOriginExposures:
         if not isinstance( indexes, collections.abc.Sequence ):
             indexes = [ indexes ]
 
-        with SmartSession( session ) as dbsess:
+        with PGDB( pgdb ) as pgdb:
             identifiers = [ pathlib.Path( self._frame.loc[ dex, 'image' ].archive_filename ).name for dex in indexes ]
 
             # There is a database race condition here that I've chosen
@@ -1293,12 +1310,12 @@ class DECamOriginExposures:
                                     gallat=gallat,
                                     gallon=gallon
                                    )
-                ke.insert( session=dbsess )
+                ke.insert( pgdb=pgdb )
 
 
     def download_exposures( self, outdir=".", indexes=None, onlyexposures=True,
                             clobber=False, existing_ok=False, skip_existing=True,
-                            skip_failures=False, session=None ):
+                            skip_failures=False, pgdb=None ):
         """Download exposures, and maybe weight and data quality frames as well.
 
         Parameters
@@ -1334,9 +1351,11 @@ class DECamOriginExposures:
                     SCLogger.error( "There is no 'image' in extensions, I can't cope.  Skipping exposure." )
                 else:
                     fname = pathlib.Path( self._frame.loc[ dex, 'image' ].archive_filename ).name
-                    with SmartSession(session) as sess:
-                        existing_exposures = sess.query( Exposure ).filter( Exposure.origin_identifier==fname ).first()
-                        if existing_exposures is not None:
+                    with PGDB( pgdb ) as pgdb:
+                        rows = pgdb.execute( sql.SQL( "SELECT _id FROM exposures "
+                                                      "WHERE origin_identifier={oid}" )
+                                             .format( oid=fname ) )
+                        if len(rows) > 0:
                             SCLogger.info( f"Exposure with origin_identifier {fname} already in database, skipping." )
                             continue
                 for ext in extensions:
@@ -1361,7 +1380,7 @@ class DECamOriginExposures:
 
     def download_and_commit_exposures( self, indexes=None, clobber=False, existing_ok=False,
                                        delete_downloads=True, skip_existing=True,
-                                       skip_failures=False, session=None ):
+                                       skip_failures=False, pgdb=None ):
         # TODO : implement skip_existing
 
         outdir = pathlib.Path( FileOnDiskMixin.local_path )
@@ -1372,7 +1391,7 @@ class DECamOriginExposures:
 
         indexes, downloaded = self.download_exposures( outdir=outdir, indexes=indexes, clobber=clobber,
                                                        onlyexposures=False, existing_ok=existing_ok,
-                                                       skip_failures=skip_failures, session=session )
+                                                       skip_failures=skip_failures, pgdb=pgdb )
 
         exposures = []
         for dex, expfiledict in zip( indexes, downloaded ):
@@ -1410,7 +1429,7 @@ class DECamOriginExposures:
             # proc_type = self._frame.loc[dex,'image'].proc_type
             expobj = self.decam._commit_exposure( origin_identifier, expfile, obs_type=obs_type,
                                                   preproc_bitflag=preproc_bitflag, wtfile=wtfile, flgfile=flgfile,
-                                                  proc_type=self.proc_type, session=session )
+                                                  proc_type=self.proc_type, pgdb=pgdb )
             exposures.append( expobj )
 
             # If the comitted exposures aren't in the same place as the downloaded exposures,

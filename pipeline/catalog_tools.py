@@ -8,13 +8,13 @@ import functools
 
 import numpy as np
 import pandas
-import sqlalchemy as sa
+from psycopg import sql
 
 import astropy.table
 import healpy
 from util import ldac
 
-from models.base import SmartSession, FileOnDiskMixin
+from models.base import PGDB, FileOnDiskMixin
 from models.catalog_excerpt import CatalogExcerpt, GaiaDR3DownloadLock
 
 from util.exceptions import CatalogNotFoundError
@@ -352,7 +352,7 @@ def download_gaia_dr3( minra, maxra, mindec, maxdec, padding=0.1, minmag=18., ma
 # ----------------------------------------------------------------------
 
 def fetch_gaia_dr3_excerpt( image, minstars=50, maxmags=None, magrange=None,
-                            session=None, onlycached=False, nosave=False ):
+                            pgdb=None, onlycached=False, nosave=False ):
     """Search catalog excerpts for a compatible gaia_dr3 excerpt; if not found, make one.
 
     If multiple matching catalogs are found, will return the first
@@ -411,10 +411,9 @@ def fetch_gaia_dr3_excerpt( image, minstars=50, maxmags=None, magrange=None,
 
         This must be None if maxmags is None.
 
-      session : sqlalchemy.orm.session.Session, optional
-        If not None, use this session for communication with the
-        database; otherwise, will create and close a new
-        SmartSession.
+      pgdb: PGDB, psycopg.Connection, psycopg.Cursor, or None
+        If not None, use this for communication with the database;
+        otherwise, will create and close a new connection.
 
       onlycached : bool, default False
         If True, only search cached excerpts, don't make a new one
@@ -438,6 +437,8 @@ def fetch_gaia_dr3_excerpt( image, minstars=50, maxmags=None, magrange=None,
 
     """
 
+    _pgdb = pgdb
+    
     ras = np.array( [ image.ra_corner_00, image.ra_corner_01, image.ra_corner_10, image.ra_corner_11 ] )
     decs = np.array( [ image.dec_corner_00, image.dec_corner_01, image.dec_corner_10, image.dec_corner_11 ] )
 
@@ -504,33 +505,34 @@ def fetch_gaia_dr3_excerpt( image, minstars=50, maxmags=None, magrange=None,
         #   table.
 
         with GaiaDR3DownloadLock.lock( ralow, rahigh, declow, dechigh, minmag, maxmag ):
-            with SmartSession(session) as dbsess:
-                q = ( dbsess.query( CatalogExcerpt )
-                      .filter( CatalogExcerpt.origin == 'gaia_dr3' )
-                      .filter( CatalogExcerpt.ra_corner_00 <= ralow )
-                      .filter( CatalogExcerpt.ra_corner_01 <= ralow )
-                      .filter( CatalogExcerpt.ra_corner_10 >= rahigh )
-                      .filter( CatalogExcerpt.ra_corner_11 >= rahigh )
-                      .filter( CatalogExcerpt.dec_corner_00 <= declow )
-                      .filter( CatalogExcerpt.dec_corner_10 <= declow )
-                      .filter( CatalogExcerpt.dec_corner_01 >= dechigh )
-                      .filter( CatalogExcerpt.dec_corner_11 >= dechigh )
-                      .filter( CatalogExcerpt.num_items >= minstars )
-                     )
+            with PGDB( _pgdb, dictcursor=True ) as pgdb:
+                q = sql.SQL( textwrap.dedent(
+                    """\
+                    SELECT * FROM catalog_excerpts
+                    WHERE origin=='gaia_dr3'
+                      AND ra_corner_00<={ralow}
+                      AND ra_corner_01<={ralow}
+                      AND ra_corner_10>={rahigh}
+                      AND ra_corner_11>={rahigh}
+                      AND dec_corner_00<={declow}
+                      AND dec_corner_10<={declow}
+                      AND dec_corner_01>={dechigh}
+                      AND dec_corner_11>={dechigh}
+                      AND num_items>={minstars}
+                    """
+                ) ).format( ralow=ralow, rahigh=rahigh, declow=declow, dechigh=dechigh, minstars=minstars )
                 if maxmag is not None:
-                    q = ( q.filter( CatalogExcerpt.maxmag >= maxmag-0.1 )
-                          .filter( CatalogExcerpt.maxmag <= maxmag+0.1 ) )
+                    q += sql.SQL( "  AND maxmag>={maxmag}-0.1 AND maxmag<={maxmag}+0.1\n" ).format( maxmag=maxmag )
                 else:
-                    q = q.filter( CatalogExcerpt.maxmag.is_( None ) )
+                    q += sql.SQL( "  AND maxmag IS NULL\n" )
                 if minmag is not None:
-                    q = ( q.filter( CatalogExcerpt.minmag >= minmag-0.1 )
-                          .filter( CatalogExcerpt.minmag <= minmag+0.1 ) )
+                    q += sql.SQL( "  AND MINMAG>={minag}-0.1 AND minmag<={minmag}+0.1\n" ).format( minmag=minmag )
                 else:
-                    q = q.filter( CatalogExcerpt.minmag.is_( None ) )
+                    q += sql.SQL( "  AND minmag IS NULL\n" ) 
 
-                if q.count() > 0:
-                    catexp = q.first()
-
+                rows = pgdb.execute( q )
+                if len(rows) > 0:
+                    catexp = CatalogExcerpt.create( **(rows[0]) )
                     fullpath = catexp.get_fullpath( nofile=False )
                     if not os.path.isfile( fullpath ):
                         SCLogger.error( f"CatalogExcerpt {catexp.id} has no file at {catexp.filepath}!" )
@@ -552,15 +554,15 @@ def fetch_gaia_dr3_excerpt( image, minstars=50, maxmags=None, magrange=None,
                     else:
                         catexp.filepath = dbfile
                         catexp.save( localfile )
-                        with SmartSession( session ) as dbsess:
-                            existing_catexp = dbsess.scalars(
-                                sa.select(CatalogExcerpt).where(CatalogExcerpt.filepath == dbfile)
-                            ).first()
-                            if existing_catexp is None:
-                                dbsess.add( catexp )  # add if it doesn't exist
+                        with PGDB( _pgdb ) as pgdb:
+                            rows = pgdb.excute( sql.SQL( "SELECT * FROM catalog_excerpts "
+                                                         "WHERE filepath={dbfile}" )
+                                                .format( dbfile=dbfile ) )
+                            if len(rows) == 0:
+                                # add it if it doesn't exist
+                                catexp.insert( pgdb=pgdb )
                             else:
                                 raise RuntimeError(f'CatalogExcerpt {dbfile} already exists in the database!')
-                            dbsess.commit()
                     break
                 else:
                     catexp = None

@@ -22,6 +22,7 @@ from pipeline.processobject import ProcessObject
 from pipeline.backgrounding import Backgrounder
 
 from models.base import FileOnDiskMixin
+from models.provenance import CodeVersion
 from models.image import Image  # noqa: F401
 from models.source_list import SourceList
 from models.psf import PSFExPSF
@@ -348,7 +349,14 @@ class Detector( ProcessObject ):
     """
 
     _pars_class = ParsDetector
-    _process_name = "extraction"
+    _process_name = "extraction"    # will also go into CODE_VERSION_DICT as "detection"
+    _process_verson = (0, 9, 0)
+
+
+    @classmethod
+    def __class_init__( cls ):
+        CodeVersion.CODE_VERSION_DICT[ "detection" ] = cls._process_version
+
 
     def __init__(self, **kwargs):
         """Initialize Detector."""
