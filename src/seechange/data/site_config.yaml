@@ -193,4 +193,4 @@ scoring:
 
 astromatic:
   config_dir: null
-  config_subdir: share/astromatic
+  config_subdir: astromatic

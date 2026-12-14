@@ -12,7 +12,7 @@ from seechange.util.logger import SCLogger
 from seechange.util.util import asUUID
 from seechange.util.config import Config
 
-from seechange.models.base import PsycopgConnection
+from seechange.models.base import PGDB
 from seechange.models.enums_and_bitflags import KnownExposureStateConverter
 from seechange.models.instrument import Instrument
 from seechange.models.exposure import Exposure
@@ -118,12 +118,11 @@ class ExposureProcessor:
 
     def finish_work( self ):
         if ( not self.ignore_known_exposures ) and ( not self.nosave ):
-            with PsycopgConnection() as conn:
-                cursor = conn.cursor()
-                cursor.execute( "LOCK TABLE knownexposures" )
-                cursor.execute( "SELECT cluster_id, start_time FROM knownexposures "
-                                "WHERE instrument=%(inst)s AND identifier=%(ident)s",
-                                { 'inst': self.instrument.name, 'ident': self.identifier } )
+            with PGDB() as pgdb:
+                pgdb.execute( "LOCK TABLE knownexposures" )
+                rows = pgdb.execute( "SELECT cluster_id, start_time FROM knownexposures "
+                                     "WHERE instrument=%(inst)s AND identifier=%(ident)s",
+                                     { 'inst': self.instrument.name, 'ident': self.identifier } )
                 rows = cursor.fetchall()
                 if len(rows) == 0:
                     raise ValueError ( f"Error, unknown known exposure with instrument {self.instrument} "
@@ -197,11 +196,10 @@ class ExposureProcessor:
             raise ValueError( "Cannot use delete with ignore_known_exposures or no_save" )
 
         if self.ignore_known_exposures:
-            with PsycopgConnection() as conn:
-                cursor = conn.cursor( row_factory=psycopg.rows.dict_row )
-                cursor.execute( "SELECT _id FROM exposures WHERE instrument=%(inst)s AND origin_identifier=%(iden)s",
-                                { 'inst': self.instrument.name, 'iden': self.identifier } )
-                exps = cursor.fetchall()
+            with PGDB( dictcursor=True ) as pgdb:
+                exps = pgdb.execute( "SELECT _id FROM exposures "
+                                     "WHERE instrument=%(inst)s AND origin_identifier=%(iden)s",
+                                     { 'inst': self.instrument.name, 'iden': self.identifier } )
                 if len( exps ) > 1:
                     raise RuntimeError( f"Database corruption, multiple exposures with instrument "
                                         f"{self.instrument.name} and identifier {self.identifier}" )
@@ -222,12 +220,10 @@ class ExposureProcessor:
         exposureid = None
         exposure_to_delete = None
         ke = None
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor( row_factory=psycopg.rows.dict_row )
-            cursor.execute( "LOCK TABLE knownexposures" )
-            cursor.execute( "SELECT * FROM knownexposures WHERE instrument=%(inst)s AND identifier=%(iden)s",
-                            { 'inst': self.instrument.name, 'iden': self.identifier } )
-            rows = cursor.fetchall()
+        with PGDB( dictcursor=True ) as pgdb:
+            pgdb.execute( "LOCK TABLE knownexposures" )
+            rows = pgdb.execute( "SELECT * FROM knownexposures WHERE instrument=%(inst)s AND identifier=%(iden)s",
+                                 { 'inst': self.instrument.name, 'iden': self.identifier } )
             if len(rows) == 0:
                 raise ValueError( f"Unknown known exposure with instrument {self.instrument.name} "
                                   f"and identifier {self.identifier}" )
@@ -256,9 +252,8 @@ class ExposureProcessor:
                                   "Trusting that you know what you're doing." )
 
             # Check to see if the exposure already exists
-            cursor.execute( "SELECT _id FROM exposures WHERE instrument=%(inst)s AND origin_identifier=%(iden)s",
-                            { 'inst': self.instrument.name, 'iden': self.identifier } )
-            exps = cursor.fetchall()
+            exps = pgdb.execute( "SELECT _id FROM exposures WHERE instrument=%(inst)s AND origin_identifier=%(iden)s",
+                                 { 'inst': self.instrument.name, 'iden': self.identifier } )
             if len(exps) > 1:
                 raise RuntimeError( f"Database corruption, multiple exposures with instrument {self.instrument.name} "
                                     f"and identifier {self.identifier}" )
@@ -283,16 +278,16 @@ class ExposureProcessor:
                 q = ( "UPDATE knownexposures SET cluster_id=%(clust)s, node_id=%(node)s, machine_name=%(mach)s, "
                       "claim_time=%(t)s, start_time=NULL, release_time=NULL, _state=%(state)s, exposure_id=%(expid)s "
                       "WHERE instrument=%(inst)s AND identifier=%(iden)s" )
-                cursor.execute( q, { 'inst': self.instrument.name,
-                                     'iden': self.identifier,
-                                     'clust': self.cluster_id,
-                                     'node': self.node_id,
-                                     'mach': self.machine_name,
-                                     't': claim_time,
-                                     'state': KnownExposureStateConverter.to_int( 'running' ),
-                                     'expid': None if exposureid is None else str(exposureid)
-                                    } )
-                conn.commit()
+                pgdb.execute( q, { 'inst': self.instrument.name,
+                                   'iden': self.identifier,
+                                   'clust': self.cluster_id,
+                                   'node': self.node_id,
+                                   'mach': self.machine_name,
+                                   't': claim_time,
+                                   'state': KnownExposureStateConverter.to_int( 'running' ),
+                                   'expid': None if exposureid is None else str(exposureid)
+                                  } )
+                pgdb.commit()
 
         # If we're supposed to delete an exposure, do that...
         if exposure_to_delete is not None:
@@ -308,13 +303,12 @@ class ExposureProcessor:
             self.exposure = self.instrument.acquire_and_commit_origin_exposure( self.identifier, params )
             SCLogger.info( "...downloaded." )
             if not self.nosave:
-                with PsycopgConnection() as conn:
-                    cursor = conn.cursor()
-                    cursor.execute( "UPDATE knownexposures SET exposure_id=%(expid)s "
-                                    "WHERE instrument=%(inst)s AND identifier=%(iden)s",
-                                    { "inst": self.instrument.name, "iden": self.identifier,
-                                      "expid": str(self.exposure.id) } )
-                    conn.commit()
+                with PGDB() as pgdb:
+                    pgdb.execute( "UPDATE knownexposures SET exposure_id=%(expid)s "
+                                  "WHERE instrument=%(inst)s AND identifier=%(iden)s",
+                                  { "inst": self.instrument.name, "iden": self.identifier,
+                                    "expid": str(self.exposure.id) } )
+                    pgdb.commit()
         else:
             self.exposure = Exposure.get_by_id( exposureid )
             if self.exposure is None:
@@ -395,13 +389,12 @@ class ExposureProcessor:
         origconfig = Config._default
         try:
             if not ( self.ignore_known_exposures or self.nosave ):
-                with PsycopgConnection() as conn:
-                    cursor = conn.cursor()
-                    cursor.execute( "UPDATE knownexposures SET start_time=%(t)s "
-                                    "WHERE instrument=%(inst)s AND identifier=%(iden)s",
-                                    { 'inst': self.instrument.name, 'iden': self.identifier,
-                                      't': datetime.datetime.now( tz=datetime.UTC ) } )
-                    conn.commit()
+                with PGDB() as pgdb:
+                    pgdb.execute( "UPDATE knownexposures SET start_time=%(t)s "
+                                  "WHERE instrument=%(inst)s AND identifier=%(iden)s",
+                                  { 'inst': self.instrument.name, 'iden': self.identifier,
+                                    't': datetime.datetime.now( tz=datetime.UTC ) } )
+                    pgdb.commit()
 
             chips = [ c.identifier for c in self.instrument.fetch_sections().values()
                       if ( ( not c.defective ) or self.defective_chips ) ]

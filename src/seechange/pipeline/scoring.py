@@ -1,4 +1,4 @@
-
+import importlib.resources
 import time
 
 from pipeline.parameters import Parameters
@@ -34,9 +34,9 @@ class ParsScorer(Parameters):
 
         self.rbbot_model_dir = self.add_par(
             'rbbot_model_dir',
-            '/seechange/share/RBbot_models',
-            str,
-            'Directory where RBbot models may be found.',
+            None,
+            (str, None)
+            'Directory where RBbot models may be found; defaults to RBbot_models installed with seechage package',
             critical=False
         )
 
@@ -111,8 +111,11 @@ class Scorer:
         # TODO : cache this so we don't have to reload it?  Maybe not a big deal,
         #  since in a single run of the pipeline we expet this function to
         #  only be called once.
-        SCLogger.debug( f"Loading RBbot model; model={deepmodel}, model_root={self.pars.rbbot_model_dir}" )
-        model = RBbot_inference.load_model.load_model( deepmodel, model_root=self.pars.rbbot_model_dir )
+        model_root = self.pars.rbbot_model_dir
+        if model_root is None:
+            model_root = importlib.resources.files( "seechange.data" ) / "RBbot_models"
+        SCLogger.debug( f"Loading RBbot model; model={deepmodel}, model_root={model_root}" )
+        model = RBbot_inference.load_model.load_model( deepmodel, model_root=model_root )
         SCLogger.debug( "Mode loaded, running inference." )
 
         # Run the inference

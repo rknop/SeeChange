@@ -17,7 +17,7 @@ from astropy.io import fits
 import astropy.units as u
 from astropy.coordinates import SkyCoord, Distance
 
-from seechange.models.base import Base, PGDB, UUIDMixin, PsycopgConnection
+from seechange.models.base import Base, PGDB, UUIDMixin
 from seechange.models.provenance import Provenance
 from seechange.models.enums_and_bitflags import CalibratorSetTypeConverter, CalibratorTypeConverter, FlatTypeConverter
 
@@ -1669,8 +1669,7 @@ class Instrument:
                             f'{f" provenance id {provid}" if provid is not None else ""}' )
 
             calib = None
-            with PsycopgConnection() as conn:
-                cursor = conn.cursor( row_factory=psycopg.rows.dict_row )
+            with PGDB( dictcursor=True ) as pgdb:
                 q = sql.SQL( "SELECT c.* FROM calibrator_files c\n"
                              "LEFT JOIN images i ON c.image_id=i._id\n"
                              "LEFT JOIN data_files d ON c.datafile_id=d._id\n"
@@ -1699,8 +1698,7 @@ class Instrument:
                 #   validity_start, choose the one made most recently.
                 q += sql.SQL( "ORDER BY c.validity_start DESC, c.created_at DESC\n" )
 
-                cursor.execute( q )
-                rows = cursor.fetchall()
+                rows = pgdb.execute( q )
 
             matchedrow = None
             if len(rows) > 1:

@@ -31,7 +31,7 @@ from util.config import Config
 from util.util import asUUID, listify
 from models.provenance import Provenance
 from models.enums_and_bitflags import ImageTypeConverter
-from models.base import PsycopgConnection, PGDB, FileOnDiskMixin
+from models.base import PGDB, FileOnDiskMixin
 from models.object import Object
 from models.image import Image
 from models.background import Background
@@ -72,18 +72,19 @@ class ProvTags( BaseView ):
 
 class ProvTagInfo( BaseView ):
     def do_the_things( self, tag ):
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
-            cursor.execute( 'SELECT p._id, p.process, p.code_version_id, p.parameters, '
-                            '       p.is_bad, p.bad_comment, p.is_outdated, p.replaced_by, '
-                            '       p.is_testing, c.version_major, c.version_minor, c.version_patch '
-                            'FROM provenance_tags t '
-                            'INNER JOIN provenances p ON t.provenance_id=p._id '
-                            'INNER JOIN code_versions c ON p.code_version_id=c._id '
-                            'WHERE t.tag=%(tag)s ',
-                            { 'tag': tag } )
-            columns = { cursor.description[i][0]: i for i in range(len(cursor.description)) }
-            rows = cursor.fetchall()
+        with PGDB() as pgdb:
+            rows, cols = pgdb.execute( sql.SQL( textwrap.dedent(
+                """
+                SELECT p._id, p.process, p.code_version_id, p.parameters,
+                       p.is_bad, p.bad_comment, p.is_outdated, p.replaced_by,
+                       p.is_testing, c.version_major, c.version_minor, c.version_patch
+                FROM provenance_tags t
+                INNER JOIN provenances p ON t.provenance_id=p._id
+                INNER JOIN code_versions c ON p.code_version_id=c._id
+                WHERE t.tag={tag}
+                """
+            ) ).format( tag=tag ) )
+            columns = { c: i for i, c in enumerate(cols) }
 
             provorder = { p: i for i, p in
                           enumerate( [ 'positioning',
@@ -159,26 +160,32 @@ class CloneProvTag( BaseView ):
 
 class ProvenanceInfo( BaseView ):
     def do_the_things( self, provid ):
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
-            cursor.execute( "SELECT p._id, p.process, p.code_version_id, p.parameters, "
-                            "       p.is_bad, p.bad_comment, p.is_outdated, p.replaced_by, p.is_testing, "
-                            "       c.version_major, c.version_minor, c.version_patch "
-                            "FROM provenances p "
-                            "INNER JOIN code_versions c ON p.code_version_id=c._id "
-                            "WHERE p._id=%(provid)s ",
-                            { 'provid': provid } )
-            columns = { cursor.description[i][0]: i for i in range(len(cursor.description)) }
-            row = cursor.fetchone()
+        with PGDB() as pgdb:
+            rows, cols = pgdb.execute( sql.SQL( textwrap.dedent(
+                """\
+                SELECT p._id, p.process, p.code_version_id, p.parameters,
+                       p.is_bad, p.bad_comment, p.is_outdated, p.replaced_by, p.is_testing,
+                       c.version_major, c.version_minor, c.version_patch
+                FROM provenances p
+                INNER JOIN code_versions c ON p.code_version_id=c._id
+                WHERE p._id={provid}
+                """
+            ) ).format( provid=provid ) )
+            if len(rows) == 0:
+                return f"Unknown provenance {provid}", 422
+            columns = { c: i for i, c in enumerate(cols) }
+            row = rows[0]
             retval = { 'status': 'ok' }
             retval.update( { c: row[i] for c,i in columns.items() } )
 
-            cursor.execute( "SELECT p._id, p.process FROM provenances p "
-                            "INNER JOIN provenance_upstreams pu ON pu.upstream_id=p._id "
-                            "WHERE pu.downstream_id=%(provid)s",
-                            { 'provid': provid } )
-            columns = { cursor.description[i][0]: i for i in range(len(cursor.description)) }
-            rows = cursor.fetchall()
+            rows, cols = pgdb.execute( sql.SQL( textwrap.dedent(
+                """\
+                SELECT p._id, p.process FROM provenances p
+                INNER JOIN provenance_upstreams pu ON pu.upstream_id=p._id
+                WHERE pu.downstream_id={provid}
+                """
+            ) ).format( provid=provid ) )
+            columns = { c: i for i, c in enumerate(cols) }
             retval['upstreams'] = { c: [ row[i] for row in rows ] for c, i in columns.items() }
             return retval
 
@@ -194,11 +201,10 @@ class ProvenanceInfo( BaseView ):
 
 class Projects( BaseView ):
     def do_the_things( self ):
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
-            cursor.execute( 'SELECT DISTINCT ON(project) project FROM exposures ORDER BY project' )
+        with PGDB() as pgdb:
+            rows, _ = pgdb.execute( "SELECT DISTINCT ON(project) project FROM exposures ORDER BY project" )
             return { 'status': 'ok',
-                     'projects': [ row[0] for row in cursor.fetchall() ]
+                     'projects': [ row[0] for row in rows ]
                     }
 
 
@@ -1241,42 +1247,41 @@ class PngCutoutsForSubImage( BaseView ):
 
 class FakeAnalysisData( BaseView ):
     def do_the_things( self, expid, provtag, sectionid=None ):
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
+        with PGDB() as pgdb:
             expid = asUUID( expid )
 
             # Applying the provenance tag filter to the deepscore set, because
             #   that's the lowest thing down on the chain.  (FakeAnalysis doesn't
             #   have a provenance, and FakeSet's provenance doesn't get tagged.)
-            q = ( "SELECT fa._id AS fakeanal_id, fa.filepath AS fakeanal_filepath, "
-                  "       fs._id AS fakeset_id, fs.filepath AS fakeset_filepath, "
-                  "       i.section_id, zp.zp "
-                  "FROM fake_analysis fa "
-                  "INNER JOIN ( "
-                  "  SELECT dsi._id, dsi.measurementset_id FROM deepscore_sets dsi "
-                  "  INNER JOIN provenance_tags dsipt ON dsipt.provenance_id=dsi.provenance_id "
-                  "                                   AND dsipt.tag=%(provtag)s "
-                  ") ds ON fa.orig_deepscore_set_id=ds._id "
-                  "INNER JOIN measurement_sets ms ON ds.measurementset_id=ms._id "
-                  "INNER JOIN cutouts cu ON ms.cutouts_id=cu._id "
-                  "INNER JOIN source_lists d ON cu.sources_id=d._id "
-                  "INNER JOIN images su ON d.image_id=su._id "
-                  "INNER JOIN image_subtraction_components isc ON su._id=isc.image_id "
-                  "INNER JOIN zero_points zp ON isc.new_zp_id=zp._id "
-                  "INNER JOIN world_coordinates wc ON zp.wcs_id=wc._id "
-                  "INNER JOIN source_lists s ON wc.sources_id=s._id "
-                  "INNER JOIN images i ON s.image_id=i._id "
-                  "INNER JOIN fake_sets fs ON fs._id=fa.fakeset_id AND fs.zp_id=zp._id "
-                  "WHERE i.exposure_id=%(expid)s "
-                 )
-            subdict = { 'provtag': provtag, 'expid': expid }
+            q = sql.SQL( textwrap.dedent(
+                """\
+                SELECT fa._id AS fakeanal_id, fa.filepath AS fakeanal_filepath,
+                       fs._id AS fakeset_id, fs.filepath AS fakeset_filepath,
+                       i.section_id, zp.zp
+                FROM fake_analysis fa
+                INNER JOIN (
+                  SELECT dsi._id, dsi.measurementset_id FROM deepscore_sets dsi
+                  INNER JOIN provenance_tags dsipt ON dsipt.provenance_id=dsi.provenance_id
+                                                   AND dsipt.tag={provtag}
+                ) ds ON fa.orig_deepscore_set_id=ds._id
+                INNER JOIN measurement_sets ms ON ds.measurementset_id=ms._id
+                INNER JOIN cutouts cu ON ms.cutouts_id=cu._id
+                INNER JOIN source_lists d ON cu.sources_id=d._id
+                INNER JOIN images su ON d.image_id=su._id
+                INNER JOIN image_subtraction_components isc ON su._id=isc.image_id
+                INNER JOIN zero_points zp ON isc.new_zp_id=zp._id
+                INNER JOIN world_coordinates wc ON zp.wcs_id=wc._id
+                INNER JOIN source_lists s ON wc.sources_id=s._id
+                INNER JOIN images i ON s.image_id=i._id
+                INNER JOIN fake_sets fs ON fs._id=fa.fakeset_id AND fs.zp_id=zp._id
+                WHERE i.exposure_id={expid}
+                """
+            ) ).format( provtag=provtag, expid=expid )
             if sectionid is not None:
-                q += " AND i.section_id=%(secid)s"
-                subdict['secid'] = sectionid
+                q += sql.SQL( "\n  AND i.section_id={secid}" ).format( secid=sectonid )
 
-            cursor.execute( q, subdict )
-            columns = { cursor.description[i][0]: i for i in range(len(cursor.description)) }
-            rows = cursor.fetchall()
+            rows, cols = pgdb.execute( q )
+            columns = { c: i for i in eneumerate(cols) }
 
             # It's possible we'll get multple rows back even with a single section id, because somebody could have
             #   rerun the pipeline using a different random seed for the fake injection.  (But see Issue #444.)
@@ -1304,7 +1309,7 @@ class FakeAnalysisData( BaseView ):
                              'is_detected': fakeanal.is_detected,
                              'is_kept': fakeanal.is_kept,
                              'is_bad': fakeanal.is_bad,
-                             'mag_psf': -2.5 * numpy.log10( fakeanal.flux_psf ) + zp,
+                            'mag_psf': -2.5 * numpy.log10( fakeanal.flux_psf ) + zp,
                              'mag_psf_err': 2.5 / numpy.log(10) * fakeanal.flux_psf_err / fakeanal.flux_psf,
                              'center_x_pixel': fakeanal.center_x_pixel,
                              'center_y_pixel': fakeanal.center_y_pixel,

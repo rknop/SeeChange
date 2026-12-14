@@ -194,12 +194,6 @@ class Config:
 
     """
 
-    # top_level_config is ill-considered.  It works if you are running
-    #   from the source tree, but if you're running an installed instance,
-    #   then it's not really pointing at the right place.  We should just
-    #   return an error if SEECHANGE_CONFIG is not set.
-    # top_level_config = str((pathlib.Path(__file__).parent.parent / "default_config.yaml").resolve())
-    # _default_default = os.getenv('SEECHANGE_CONFIG', top_level_config)
     _default_default = os.getenv( 'SEECHANGE_CONFIG', None )
 
     _default = None

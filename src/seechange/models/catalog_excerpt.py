@@ -17,7 +17,7 @@ from util.util import ensure_file_does_not_exist
 from util.logger import SCLogger
 from util.config import Config
 from models.base import Base, SeeChangeBase, UUIDMixin, FileOnDiskMixin, SpatiallyIndexed, FourCorners, PGDB
-from models.base import PsycopgConnection
+from models.base import PGDB
 from models.enums_and_bitflags import CatalogExcerptFormatConverter, CatalogExcerptOriginConverter
 from sqlalchemy.dialects.postgresql import ARRAY
 
@@ -381,8 +381,6 @@ class GaiaDR3DownloadLock(Base, UUIDMixin):
             # Release the lock row
             if lockid is not None:
                 SCLogger.debug( f"Releasing gaia catalog lock {lockid}" )
-                with PsycopgConnection() as conn:
-                    cursor = conn.cursor()
-                    q = sql.SQL( "DELETE FROM gaiadr3_downloadlock WHERE _id={_id}\n" ).format( _id=lockid )
-                    cursor.execute( q )
-                    conn.commit()
+                with PGDB() as PGDB:
+                    pgdb.execute( sql.SQL( "DELETE FROM gaiadr3_downloadlock WHERE _id={_id}\n" ).format( _id=lockid ) )
+                    pgdb.commit()

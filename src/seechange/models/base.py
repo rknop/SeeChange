@@ -1,4 +1,3 @@
-import warnings
 import os
 import time
 import math
@@ -25,17 +24,8 @@ from astropy.coordinates import SkyCoord
 
 import psycopg
 from psycopg import sql
-# import psycopg.adapt
 
-import sqlalchemy as sa
-import sqlalchemy.dialects.postgresql
-from sqlalchemy import func, orm
-from sqlalchemy.ext.declarative import declared_attr
-from sqlalchemy.ext.hybrid import hybrid_method, hybrid_property
-from sqlalchemy.dialects.postgresql import UUID as sqlUUID
-from sqlalchemy.dialects.postgresql import array as sqlarray
-from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.exc import OperationalError
+from rkwebutil.notanorm install DBBase
 
 from models.enums_and_bitflags import (
     data_badness_dict,
@@ -70,10 +60,6 @@ from seechange.util.util import asUUID, NumpyAndUUIDJsonEncoder, listify, retry_
 # psycopg2.extensions.register_adapter( np.int32, _adapt_numpy_int_psycopg2 )
 
 
-# this is the root SeeChange folder
-# os.path.abspath(os.path.join(__file__, os.pardir, os.pardir))
-CODE_ROOT = pathlib.Path( __file__ ).parent.parent.resolve()
-#
 # # printout the list of relevant environmental variables:
 # import io
 # strio = io.StringIO()
@@ -89,43 +75,45 @@ CODE_ROOT = pathlib.Path( __file__ ).parent.parent.resolve()
 # SCLogger.info( strio.getvalue() )
 
 
-# This is a list of warnings that are categorically ignored in the pipeline. Beware:
-# TODO : needs updating?
-def setup_warning_filters():
-    # ignore FITS file warnings
-    warnings.filterwarnings('ignore', message=r'.*Removed redundant SIP distortion parameters.*')
-    warnings.filterwarnings('ignore', message=r".*'datfix' made the change 'Set MJD-OBS to.*")
-    warnings.filterwarnings('ignore', message=r"(?s).*the RADECSYS keyword is deprecated, use RADESYSa.*")
+# TODO -- look into warning filters using python logging, so we don't have one log
+#   function for warnings and one for logging
+# # This is a list of warnings that are categorically ignored in the pipeline. Beware:
+# # TODO : needs updating?
+# def setup_warning_filters():
+#     # ignore FITS file warnings
+#     warnings.filterwarnings('ignore', message=r'.*Removed redundant SIP distortion parameters.*')
+#     warnings.filterwarnings('ignore', message=r".*'datfix' made the change 'Set MJD-OBS to.*")
+#     warnings.filterwarnings('ignore', message=r"(?s).*the RADECSYS keyword is deprecated, use RADESYSa.*")
 
-    # if you want to add the provenance, you should do it explicitly, not by adding it to a CodeVersion
-    warnings.filterwarnings(
-        'ignore',
-        message=r".*Object of type <Provenance> not in session, "
-                r"add operation along 'CodeVersion\.provenances' will not proceed.*"
-    )
+#     # if you want to add the provenance, you should do it explicitly, not by adding it to a CodeVersion
+#     warnings.filterwarnings(
+#         'ignore',
+#         message=r".*Object of type <Provenance> not in session, "
+#                 r"add operation along 'CodeVersion\.provenances' will not proceed.*"
+#     )
 
-    # if the object is not in the session, why do I care that we removed some related object from it?
-    warnings.filterwarnings(
-        'ignore',
-        message=r".*Object of type .* not in session, delete operation along .* won't proceed.*"
-    )
+#     # if the object is not in the session, why do I care that we removed some related object from it?
+#     warnings.filterwarnings(
+#         'ignore',
+#         message=r".*Object of type .* not in session, delete operation along .* won't proceed.*"
+#     )
 
-    # this happens when loading/merging something that refers to another thing that refers back to the original thing
-    warnings.filterwarnings(
-        'ignore',
-        message=r".*Loader depth for query is excessively deep; caching will be disabled for additional loaders.*"
-    )
+#     # this happens when loading/merging something that refers to another thing that refers back to the original thing
+#     warnings.filterwarnings(
+#         'ignore',
+#         message=r".*Loader depth for query is excessively deep; caching will be disabled for additional loaders.*"
+#     )
 
-    warnings.filterwarnings(
-        'ignore',
-        "Can't emit change event for attribute 'Image.md5sum' "
-        "- parent object of type <Image> has been garbage collected",
-    )
+#     warnings.filterwarnings(
+#         'ignore',
+#         "Can't emit change event for attribute 'Image.md5sum' "
+#         "- parent object of type <Image> has been garbage collected",
+#     )
 
 
-setup_warning_filters()  # need to call this here and also call it explicitly when setting up tests
+# setup_warning_filters()  # need to call this here and also call it explicitly when setting up tests
 
-_engine = None
+# _engine = None
 # # _Session isn't actually a SQLAlchemy session, it's a sessionmaker
 # _Session = None
 _psycopg_params = None
@@ -299,59 +287,59 @@ def _get_psycopg_params():
 #             # sqlalchemy with a burning passion.
 
 
-@contextmanager
-def PsycopgConnection( current=None ):
-    """Get a direct psycopg3 connection to the database; use this in a with statement.
+# @contextmanager
+# def PsycopgConnection( current=None ):
+#     """Get a direct psycopg3 connection to the database; use this in a with statement.
 
-    For new code, use the PGDB class (in a with block) instead of using
-    this function.
+#     For new code, use the PGDB class (in a with block) instead of using
+#     this function.
 
-    Parameters
-    ----------
-      current : psycopg.Connection or None (default None)
-         Pass an existing connection, get it back.  Useful if you are in
-         nested functions that might want to be working within the same
-         transaction.
+#     Parameters
+#     ----------
+#       current : psycopg.Connection or None (default None)
+#          Pass an existing connection, get it back.  Useful if you are in
+#          nested functions that might want to be working within the same
+#          transaction.
 
-    Returns
-    -------
-       psycopg.Connection
+#     Returns
+#     -------
+#        psycopg.Connection
 
-       After the with block, the connection will be rolled back and
-       closed.  So, if you want what you've done committed, make sure to
-       call the commit() method on the return value before the with
-       block exits.
+#        After the with block, the connection will be rolled back and
+#        closed.  So, if you want what you've done committed, make sure to
+#        call the commit() method on the return value before the with
+#        block exits.
 
-    """
+#     """
 
-    if current is not None:
-        if not isinstance( current, psycopg.Connection ):
-            raise TypeError( "Must pass a psycopg.Connection or None to PyscopgConection" )
-        yield current
-        # Don't roll back or close, because whoever created it in the
-        #   first place is responsible for that.
-        return
+#     if current is not None:
+#         if not isinstance( current, psycopg.Connection ):
+#             raise TypeError( "Must pass a psycopg.Connection or None to PyscopgConection" )
+#         yield current
+#         # Don't roll back or close, because whoever created it in the
+#         #   first place is responsible for that.
+#         return
 
-    # If a connection wasn't passed, make one, and then be sure to roll it back and close it when we're done
+#     # If a connection wasn't passed, make one, and then be sure to roll it back and close it when we're done
 
-    conn = None
-    try:
-        params = _get_psycopg_params().copy()
-        del params['engine']
-        conn = psycopg.connect( **params )
-        yield conn
+#     conn = None
+#     try:
+#         params = _get_psycopg_params().copy()
+#         del params['engine']
+#         conn = psycopg.connect( **params )
+#         yield conn
 
-    finally:
-        # Just in case things were done, roll back.  Often, the caller
-        #   will have done a conn.commit() (which it must if it wants to
-        #   keep things that were done) or conn.rollback(), in which
-        #   case this rollback is gratuitous.  However, we can't count
-        #   on the caller having done that.  (E.g., if there's an
-        #   exception, the caller may have short-circuited, which is why
-        #   the yield is in a try and this cleaup is in a finally.)
-        if conn is not None:
-            conn.rollback()
-            conn.close()
+#     finally:
+#         # Just in case things were done, roll back.  Often, the caller
+#         #   will have done a conn.commit() (which it must if it wants to
+#         #   keep things that were done) or conn.rollback(), in which
+#         #   case this rollback is gratuitous.  However, we can't count
+#         #   on the caller having done that.  (E.g., if there's an
+#         #   exception, the caller may have short-circuited, which is why
+#         #   the yield is in a try and this cleaup is in a finally.)
+#         if conn is not None:
+#             conn.rollback()
+#             conn.close()
 
 
 class PGDBTimings:
@@ -1264,8 +1252,8 @@ class SeeChangeBase:
         """
 
         if not remove_downstreams:
-            warnings.warn( "Setting remove_downstreams to False in delete_from_disk_and_database "
-                           "is probably a bad idea; see docstring." )
+            SCLogger.warning( "Setting remove_downstreams to False in delete_from_disk_and_database "
+                              "is probably a bad idea; see docstring." )
 
         # Recursively remove downstreams first
 
@@ -1601,33 +1589,36 @@ class FileOnDiskMixin:
     def configure_paths(cls):
         cfg = config.Config.get()
 
+        if ( cls.local_path is not None ) or ( cls.temp_path is not None ):
+            raise RuntimeError( "FileOnDiskMixin.configure_paths should only be called once." )
+        
         # This is where paths in the database are relative to on the local system
-        cls.local_path = cfg.value('path.data_root', None)
-
+        cls.local_path = cfg.value( 'path.data_root', None )
         if cls.local_path is None:
-            cls.local_path = cfg.value('path.data_temp', None)
-        if cls.local_path is None:
-            cls.local_path = CODE_ROOT / 'data'
-
-        cls.local_path = pathlib.Path( cls.local_path ).resolve()
-        if cls.local_path.exists():
-            if not cls.local_path.is_dir():
-                raise RuntimeError( f"path.data_root {cls.local_path} exists but is not a directory!" )
+            raise RuntimeError( "Config value path.data_root must be something real." )
         else:
-            cls.local_path.mkdir( parents=True, exist_ok=True )
+            cls.local_path = pathlib.Path( cls.local_path ).resolve()
+            if cls.local_path.exists():
+                if not cls.local_path.is_dir():
+                    raise RuntimeError( f"path.data_root {cls.local_path} exists but is not a directory!" )
+            else:
+                cls.local_path.mkdir( parents=True, exist_ok=True )
+        # Alias
+        cls.data_root = cls.local_path
 
         # Use this to store temporary files (scratch files)
-        cls.temp_path = cfg.value('path.data_temp', None)
+        cls.temp_path = cfg.value( 'path.data_temp', None )
         if cls.temp_path is None:
-            cls.temp_path = CODE_ROOT / 'data'
+            raise RuntimeError( "Config value path.data_temp must be something real." )
         else:
             cls.temp_path = pathlib.Path( cls.temp_path ).resolve()
-
-        if cls.temp_path.exists():
-            if not cls.temp_path.is_dir():
-                raise RuntimeError( f"path.data_temp {cls.temp_path} exists but is not a directory!" )
-        else:
-            cls.temp_path.mkdir( parents=True, exist_ok=True )
+            if cls.temp_path.exists():
+                if not cls.temp_path.is_dir():
+                    raise RuntimeError( f"path.data_temp {cls.temp_path} exists but is not a directory!" )
+            else:
+                cls.temp_path.mkdir( parents=True, exist_ok=True )
+        # Alias
+        cls.data_temp = cls.temp_path
 
 
     @classmethod
@@ -3763,27 +3754,25 @@ class ArchiveLock( Base, UUIDMixin ):
         t0 = time.perf_counter()
         ok = False
         while not ok:
-            with PsycopgConnection() as con:
+            with PGDB() as pgdb:
                 try:
-                    cursor = con.cursor()
-                    cursor.execute( "LOCK TABLE archive_locks" )
-                    cursor.execute( "SELECT serverpath, hostname, pid, identifier, created_at "
-                                    "FROM archive_locks "
-                                    "WHERE serverpath=%(path)s",
-                                    { 'path': serverpath } )
-                    rows = cursor.fetchall()
+                    pgdb.execute( "LOCK TABLE archive_locks" )
+                    rows = pgdb.execute( "SELECT serverpath, hostname, pid, identifier, created_at "
+                                         "FROM archive_locks "
+                                         "WHERE serverpath=%(path)s",
+                                         { 'path': serverpath } )
                     if len(rows) == 0:
-                        cursor.execute( "INSERT INTO archive_locks(serverpath, hostname, pid, identifier) "
-                                        "VALUES (%(path)s, %(host)s, %(pid)s, %(id)s)",
-                                        { 'path': serverpath,
-                                          'host': socket.gethostname(),
-                                          'pid': os.getpid(),
-                                          'id': str(threading.get_ident()) }
-                                       )
-                        con.commit()
+                        pgdb.execute( "INSERT INTO archive_locks(serverpath, hostname, pid, identifier) "
+                                      "VALUES (%(path)s, %(host)s, %(pid)s, %(id)s)",
+                                      { 'path': serverpath,
+                                        'host': socket.gethostname(),
+                                        'pid': os.getpid(),
+                                        'id': str(threading.get_ident()) }
+                                     )
+                        pgdb.commit()
                         ok = True
                 finally:
-                    con.rollback()
+                    pgdb.rollback()
 
             if not ok:
                 nextsleept = sleept * sleep_fac

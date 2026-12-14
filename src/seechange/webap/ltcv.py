@@ -9,11 +9,12 @@ import h5py
 import numpy as np
 import PIL
 import psycopg
+from psycopg import sql
 
 from util.config import Config
 from util.util import asUUID
 from util.logger import SCLogger
-from models.base import PsycopgConnection
+from models.base import PGDB
 from models.instrument import Instrument
 
 sys.path.insert( 0, pathlib.Path(__name__).resolve().parent )
@@ -31,18 +32,16 @@ class BaseLtcvView( BaseView ):
         except ValueError:
             objname = objid_or_name
 
-        with PsycopgConnection( dbcon ) as conn:
-            cursor = conn.cursor()
+        with PGDB( dbcon ) as conn:
             if objid is not None:
-                cursor.execute( "SELECT _id FROM objects WHERE _id=%(id)s", { 'id': objid } )
+                rows = conn.execute( "SELECT _id FROM objects WHERE _id=%(id)s", { 'id': objid } )
             elif objname is not None:
-                cursor.execute( "SELECT _id FROM objects WHERE name=%(name)s", { 'name': objname } )
+                rows = conn.execute( "SELECT _id FROM objects WHERE name=%(name)s", { 'name': objname } )
             else:
                 raise RuntimeError( "This should never happen." )
-            row = cursor.fetchone()
-            if row is None:
+            if len(rows) == 0:
                 raise RuntimeError( f"Unknown object {objid_or_name}" )
-            return asUUID( row[0] )
+            return asUUID( rows[0][0] )
 
 
 # ======================================================================
@@ -61,11 +60,9 @@ class Ltcv( BaseLtcvView ):
 
 class ObjectInfo( BaseLtcvView ):
     def do_the_things( self, objid_or_name ):
-        with PsycopgConnection() as conn:
-            objuuid = self._get_objid( objid_or_name, dbcon=conn )
-            cursor = conn.cursor( row_factory=psycopg.rows.dict_row )
-            cursor.execute( "SELECT _id,name,ra,dec FROM objects WHERE _id=%(id)s", { 'id': objuuid } )
-            rows = cursor.fetchall()
+        with PGDB( dictcursor=True ) as pgdb:
+            objuuid = self._get_objid( objid_or_name, dbcon=pgdb )
+            rows = pgdb.execute( "SELECT _id,name,ra,dec FROM objects WHERE _id=%(id)s", { 'id': objuuid } )
             if len(rows) == 0:
                 return f"Error: unknown object {objid_or_name}", 500
             if len(rows) > 1:
@@ -84,23 +81,25 @@ class ObjectLtcv( BaseLtcvView ):
     def do_the_things( self, objid_or_name, provtag, argstr=None ):
         args = self.argstr_to_args( argstr, { 'zp': 31.4,
                                               'zpunits': 'nJy' } )
-        with PsycopgConnection() as conn:
-            objid = self._get_objid( objid_or_name, dbcon=conn )
-            cursor = conn.cursor()
-            cursor.execute( "SELECT m._id,subim.instrument,subim.mjd,subim.filter,m.flux_psf,m.flux_psf_err,z.zp "
-                            "FROM measurements m "
-                            "INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id "
-                            "INNER JOIN cutouts cu ON ms.cutouts_id=cu._id "
-                            "INNER JOIN source_lists subsl ON cu.sources_id=subsl._id "
-                            "INNER JOIN images subim ON subsl.image_id=subim._id "
-                            "INNER JOIN image_subtraction_components isc ON subim._id=isc.image_id "
-                            "INNER JOIN zero_points z ON isc.new_zp_id=z._id "
-                            "INNER JOIN provenance_tags pt ON ms.provenance_id=pt.provenance_id "
-                            "WHERE pt.tag=%(provtag)s AND m.object_id=%(objid)s "
-                            "ORDER BY subim.mjd,subim.filter",
-                            { 'provtag': provtag, 'objid': objid } )
-            columns = { cursor.description[i][0]:i for i in range( len(cursor.description) ) }
-            rows = cursor.fetchall()
+        with PGDB() as pgdb:
+            objid = self._get_objid( objid_or_name, dbcon=pgdb )
+            rows, cols = pgdb.execute( sql.SQL( textwrap.dedent(
+                """\
+                SELECT m._id,subim.instrument,subim.mjd,subim.filter,
+                       m.flux_psf,m.flux_psf_err,z.zp
+                FROM measurements m
+                INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id
+                INNER JOIN cutouts cu ON ms.cutouts_id=cu._id
+                INNER JOIN source_lists subsl ON cu.sources_id=subsl._id
+                INNER JOIN images subim ON subsl.image_id=subim._id
+                INNER JOIN image_subtraction_components isc ON subim._id=isc.image_id
+                INNER JOIN zero_points z ON isc.new_zp_id=z._id
+                INNER JOIN provenance_tags pt ON ms.provenance_id=pt.provenance_id
+                WHERE pt.tag={provtag} AND m.object_id={objid}
+                ORDER BY subim.mjd,subim.filter
+                """
+            ) ).format( provtag=provtag, objid=objid ) )
+            columns = { c: i for i, c in enumerate(columns) }
 
         # Get a list of instruments and filters, so the two together can be used for sorting.
         unknown_filts = set()
@@ -143,27 +142,29 @@ class ObjectLtcv( BaseLtcvView ):
 class ObjectCutouts( BaseLtcvView ):
     def do_the_things( self, objid_or_name, provtag ):
         cfg = Config.get()
-        with PsycopgConnection() as conn:
-            objid = self._get_objid( objid_or_name, dbcon=conn )
-            cursor = conn.cursor()
-            cursor.execute( "SELECT cu.filepath AS cutoutfilepath, "
-                            "       m._id AS measid, m.index_in_sources, "
-                            "       i.filter, i.mjd, i.filepath AS imgfilepath "
-                            "FROM measurements m "
-                            "INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id "
-                            "INNER JOIN cutouts cu ON ms.cutouts_id=cu._id "
-                            "INNER JOIN source_lists subsl ON cu.sources_id=subsl._id "
-                            "INNER JOIN images subim ON subsl.image_id=subim._id "
-                            "INNER JOIN image_subtraction_components isc ON subim._id=isc.image_id "
-                            "INNER JOIN zero_points z ON isc.new_zp_id=z._id "
-                            "INNER JOIN world_coordinates w ON z.wcs_id=w._id "
-                            "INNER JOIN source_lists s ON w.sources_id=s._id "
-                            "INNER JOIN images i ON s.image_id=i._id "
-                            "INNER JOIN provenance_tags pt ON ms.provenance_id=pt.provenance_id "
-                            "WHERE pt.tag=%(provtag)s AND m.object_id=%(objid)s "
-                            "ORDER BY i.mjd,i.filter",
-                            { 'provtag': provtag, 'objid': objid } )
-            columns = { cursor.description[i][0]:i for i in range( len(cursor.description) ) }
+        with PGDB() as pgdb:
+            objid = self._get_objid( objid_or_name, dbcon=pgdb )
+            rows, cols = pgdb.execute( sql.SQL( textwrap.dedent(
+                """\
+                SELECT cu.filepath AS cutoutfilepath,
+                       m._id AS measid, m.index_in_sources,
+                       i.filter, i.mjd, i.filepath AS imgfilepath
+                FROM measurements m
+                INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id
+                INNER JOIN cutouts cu ON ms.cutouts_id=cu._id
+                INNER JOIN source_lists subsl ON cu.sources_id=subsl._id
+                INNER JOIN images subim ON subsl.image_id=subim._id
+                INNER JOIN image_subtraction_components isc ON subim._id=isc.image_id
+                INNER JOIN zero_points z ON isc.new_zp_id=z._id
+                INNER JOIN world_coordinates w ON z.wcs_id=w._id
+                INNER JOIN source_lists s ON w.sources_id=s._id
+                INNER JOIN images i ON s.image_id=i._id
+                INNER JOIN provenance_tags pt ON ms.provenance_id=pt.provenance_id
+                WHERE pt.tag={provtag} AND m.object_id={objid}
+                ORDER BY i.mjd,i.filter
+                """
+            ) ).format( provtag=provtag, objid=objid )
+            columns = { c: i for i, c in enumerate(cols) }
             rows = cursor.fetchall()
 
         retval = { 'status': 'ok',

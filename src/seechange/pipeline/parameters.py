@@ -1,5 +1,6 @@
 import pathlib
 import copy
+import importlib.resources
 
 import pyarrow.parquet
 import healpy
@@ -809,7 +810,7 @@ class Parameters:
     @classmethod
     def get_tag_for_star_density( cls, ds,
                                   config_dir=None,
-                                  gaia_density_catalog="share/gaia_density/gaia_healpix_density.pq",
+                                  gaia_density_catalog="gaia_density/gaia_healpix_density.pq",
                                   star_mag_cutoff=20,
                                   star_density_cutoff=1e5
                                  ):
@@ -821,9 +822,9 @@ class Parameters:
 
         config_dir : str or Path
            The root directory where parquet catalogs with star densities are found.  Defaults to
-           CODE_ROOT.
+           what is installed with the seechange package.
 
-        gaia_density_catalog : str, default "share/gaia_density/gaia_healpix_density.pq"
+        gaia_density_catalog : str, default "gaia_density/gaia_healpix_density.pq"
 
         star_mag_cutoff: int, default 20
           Consider the density of stars at this magnitude and brighter.  This is actually the name
@@ -842,7 +843,8 @@ class Parameters:
         #  general principle, parameters should probably not globally import anything other than
         #  standard stuff and util.* stuff.)
         import models.base
-        config_dir = models.base.CODE_ROOT if config_dir is None else config_dir
+
+        config_dir = config_dir if config_dir is not None else importlib.resources.files( "seechange.data" )
         tablefile = pathlib.Path( config_dir ) / gaia_density_catalog
 
         if ds.wcs is not None:

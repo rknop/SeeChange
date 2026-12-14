@@ -1,11 +1,12 @@
 import random
 import pathlib
 import subprocess
+import importlib.resources
 
 import numpy as np
 from astropy.io import fits, votable
 
-from seechange.models.base import FileOnDiskMixin, CODE_ROOT
+from seechange.models.base import FileOnDiskMixin
 from seechange.util.config import Config
 from seechange.util.logger import SCLogger
 
@@ -202,7 +203,7 @@ def run_sextractor( imghdr, imagedata, weightdata, maskdata=None, outbase=None,
     if cfg.value( 'astromatic.config_dir' ) is not None:
         astromatic_dir = pathlib.Path( cfg.value( 'astromatic.config_dir' ) )
     else:
-        astromatic_dir = pathlib.Path( CODE_ROOT )
+        astromatic_dir = importlib.resources.files( 'seechange.data' )
     astromatic_dir = astromatic_dir / cfg.value( 'astromatic.config_subdir' )
     if not astromatic_dir.is_dir():
         raise FileNotFoundError( f"Astromatic config dir {str(astromatic_dir)} doesn't exist "

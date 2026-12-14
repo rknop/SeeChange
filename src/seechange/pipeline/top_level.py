@@ -1,6 +1,5 @@
 import datetime
 import time
-import warnings
 
 from seechange.pipeline.parameters import Parameters
 # from seechange.pipeline.data_store import DataStore
@@ -592,197 +591,198 @@ class Pipeline:
                 tracemalloc.start()  # trace the size of memory that is being used
 
 
-            with warnings.catch_warnings(record=True) as w:
-                ds.warnings_list = w  # appends warning to this list as it goes along
+            # TODO, figure out how to replace this using standard python logging warnings
+            # with warnings.catch_warnings(record=True) as w:
+            #     ds.warnings_list = w  # appends warning to this list as it goes along
 
-                process_objects = { 'preprocessing': self.preprocessor,
-                                    'extraction': self.extractor,
-                                    'astrocal': self.astrometor,
-                                    'photocal': self.photometor,
-                                    'subtraction': self.subtractor,
-                                    'detection': self.detector,
-                                    'cutting': self.cutter,
-                                    'measuring': self.measurer,
-                                    'scoring': self.scorer,
-                                    'alerting': self.alerter,
-                                   }
-                # ...counting on python dictionaries being ordered...
-                steps = list( process_objects.keys() )
-                everything_saved = True
-                alldone = False
+            process_objects = { 'preprocessing': self.preprocessor,
+                                'extraction': self.extractor,
+                                'astrocal': self.astrometor,
+                                'photocal': self.photometor,
+                                'subtraction': self.subtractor,
+                                'detection': self.detector,
+                                'cutting': self.cutter,
+                                'measuring': self.measurer,
+                                'scoring': self.scorer,
+                                'alerting': self.alerter,
+                               }
+            # ...counting on python dictionaries being ordered...
+            steps = list( process_objects.keys() )
+            everything_saved = True
+            alldone = False
 
-                # SPECIAL CASE.  If preprocessing is done, then we don't
-                #   need to call the preprocessor.  This will be the
-                #   case when starting the pipeline with an image that
-                #   already has a provenance.  Ideally, we were
-                #   calledwith a datastore that had the image already in
-                #   place; in that case, the provenance tree building
-                #   will have already removed the preprocessing step,
-                #   and set the extraction's upstream to whatever the
-                #   image provenance is.  (If the image already has a
-                #   provenance but not all the steps are done, then
-                #   preprocessor is going to raise an exception.)
-                if ds.image is not None:
-                    ppbf = self.preprocessor.preprocessing_done_bitfield()
-                    if ( ds.image.preproc_bitflag & ppbf ) == ppbf:
-                        if 'preprocessing' in stepstodo:
-                            stepstodo.remove( 'preprocessing' )
-                            SCLogger.info( 'Image is already preprocessed, not doing preprocessing' )
+            # SPECIAL CASE.  If preprocessing is done, then we don't
+            #   need to call the preprocessor.  This will be the
+            #   case when starting the pipeline with an image that
+            #   already has a provenance.  Ideally, we were
+            #   calledwith a datastore that had the image already in
+            #   place; in that case, the provenance tree building
+            #   will have already removed the preprocessing step,
+            #   and set the extraction's upstream to whatever the
+            #   image provenance is.  (If the image already has a
+            #   provenance but not all the steps are done, then
+            #   preprocessor is going to raise an exception.)
+            if ds.image is not None:
+                ppbf = self.preprocessor.preprocessing_done_bitfield()
+                if ( ds.image.preproc_bitflag & ppbf ) == ppbf:
+                    if 'preprocessing' in stepstodo:
+                        stepstodo.remove( 'preprocessing' )
+                        SCLogger.info( 'Image is already preprocessed, not doing preprocessing' )
 
-                if ( ( 'preprocessing' not in stepstodo ) and
-                     ( ds.image.type in [ 'Bias', 'ComBias', 'Dark', 'ComDark',
-                                          'DomeFlat', 'ComDomeFlat', 'SkyFlat', 'ComSkyFlat',
-                                          'TwiFlat', 'ComTwiFlat', 'Fringe' ] )
-                    ):
-                    SCLogger.info( f'Nothing to do for image of type {ds.image.type}' )
-                    alldone = True
+            if ( ( 'preprocessing' not in stepstodo ) and
+                 ( ds.image.type in [ 'Bias', 'ComBias', 'Dark', 'ComDark',
+                                      'DomeFlat', 'ComDomeFlat', 'SkyFlat', 'ComSkyFlat',
+                                      'TwiFlat', 'ComTwiFlat', 'Fringe' ] )
+                ):
+                SCLogger.info( f'Nothing to do for image of type {ds.image.type}' )
+                alldone = True
+
+            # Special case handling for do_not_load
+            do_not_load = self.pars.do_not_load
+            start_step = None
+            if do_not_load and ( self.pars.start_step is not None ):
+                if self.pars.start_step not in process_objects.keys():
+                    raise ValueError( f"Unknown start step {self.pars.start_step}, "
+                                      f"known steps are {process_objects.keys()}" )
+                start_step = self.pars.start_step
+                do_not_load = False
+
+            for stepi, (step, procobj) in enumerate( process_objects.items() ):
+                if alldone:
+                    break
 
                 # Special case handling for do_not_load
-                do_not_load = self.pars.do_not_load
-                start_step = None
-                if do_not_load and ( self.pars.start_step is not None ):
-                    if self.pars.start_step not in process_objects.keys():
-                        raise ValueError( f"Unknown start step {self.pars.start_step}, "
-                                          f"known steps are {process_objects.keys()}" )
-                    start_step = self.pars.start_step
-                    do_not_load = False
+                if start_step is not None:
+                    if step == start_step:
+                        do_not_load = True
+                        start_step = None
 
-                for stepi, (step, procobj) in enumerate( process_objects.items() ):
-                    if alldone:
-                        break
+                if step in stepstodo:
+                    # Don't do alerting if do_not_save is True
+                    if ( step == 'alerting' ) and ( self.pars.do_not_save ):
+                        SCLogger.warning( "do_not_save is true, skipping step alerting" )
+                        continue
 
-                    # Special case handling for do_not_load
-                    if start_step is not None:
-                        if step == start_step:
-                            do_not_load = True
-                            start_step = None
+                    SCLogger.info( f'Pipeline starting {step}' )
+                    ds = procobj.run( ds, do_not_load=do_not_load )
+                    ds.update_report( step )
 
-                    if step in stepstodo:
-                        # Don't do alerting if do_not_save is True
-                        if ( step == 'alerting' ) and ( self.pars.do_not_save ):
-                            SCLogger.warning( "do_not_save is true, skipping step alerting" )
-                            continue
+                    if step == 'preprocessing':
+                        SCLogger.info( f"preprocessing complete: image id={ds.image.id}, "
+                                       f"filepath={ds.image.filepath}" )
+                        # Some images never go past preprocessing
+                        if ds.image.type in [ 'Bias', 'ComBias', 'Dark', 'ComDark',
+                                              'DomeFlat', 'ComDomeFlat', 'SkyFlat', 'ComSkyFlat',
+                                              'TwiFlat', 'ComTwiFlat', 'Fringe' ]:
+                            SCLogger.info( f"Stopping after preprocessing for image of type "
+                                           f"{ds.image.type}" )
+                            alldone = True
 
-                        SCLogger.info( f'Pipeline starting {step}' )
-                        ds = procobj.run( ds, do_not_load=do_not_load )
-                        ds.update_report( step )
+                    else:
+                        SCLogger.info( f"{step} complete for image {ds.image.id}" )
 
-                        if step == 'preprocessing':
-                            SCLogger.info( f"preprocessing complete: image id={ds.image.id}, "
-                                           f"filepath={ds.image.filepath}" )
-                            # Some images never go past preprocessing
-                            if ds.image.type in [ 'Bias', 'ComBias', 'Dark', 'ComDark',
-                                                  'DomeFlat', 'ComDomeFlat', 'SkyFlat', 'ComSkyFlat',
-                                                  'TwiFlat', 'ComTwiFlat', 'Fringe' ]:
-                                SCLogger.info( f"Stopping after preprocessing for image of type "
-                                               f"{ds.image.type}" )
-                                alldone = True
+                    # Alerting has no data products to save; every other step does
+                    if step != 'alerting':
+                        everything_saved = False
 
-                        else:
-                            SCLogger.info( f"{step} complete for image {ds.image.id}" )
+                    # There are a couple of steps where we might want to save
+                    #   before being completely finished
+                    if ( not everything_saved ) and ( stepi < len(steps)-1 ):
+                        if self.pars.save_after_each_step or ( step in self.pars.save_after_steps ):
+                            self.save_data_products( f'save_after_{step}', ds )
+                            everything_saved = True
 
-                        # Alerting has no data products to save; every other step does
-                        if step != 'alerting':
-                            everything_saved = False
+                        elif self.pars.save_before_subtraction and ( steps[stepi+1] == 'subtraction' ):
+                            self.save_data_products( 'save_before_subtraction', ds )
+                            everything_saved = True
 
-                        # There are a couple of steps where we might want to save
-                        #   before being completely finished
-                        if ( not everything_saved ) and ( stepi < len(steps)-1 ):
-                            if self.pars.save_after_each_step or ( step in self.pars.save_after_steps ):
-                                self.save_data_products( f'save_after_{step}', ds )
-                                everything_saved = True
+                        elif self.pars.save_before_alerting and ( steps[stepi+1] == 'alerting' ):
+                            self.save_data_products( 'save_before_alerting', ds )
+                            everything_saved = True
 
-                            elif self.pars.save_before_subtraction and ( steps[stepi+1] == 'subtraction' ):
-                                self.save_data_products( 'save_before_subtraction', ds )
-                                everything_saved = True
+            if self.pars.save_at_finish and ( not everything_saved ):
+                self.save_data_products( 'final', ds )
 
-                            elif self.pars.save_before_alerting and ( steps[stepi+1] == 'alerting' ):
-                                self.save_data_products( 'save_before_alerting', ds )
-                                everything_saved = True
+            # Parallel pipeline path for fake injection
+            mustdofakes = ( all( s in stepstodo
+                                 for s in [ 'subtraction', 'detection', 'cutting',
+                                            'measuring', 'scoring' ] )
+                            and ( self.pars.inject_fakes ) )
+            if mustdofakes and ( self.pars.do_not_load or self.pars.do_not_save ):
+                SCLogger.warning( "Skipping fake injection when either do_not_load "
+                                  "or do_not_save is set.  (TODO: think about this.)" )
 
-                if self.pars.save_at_finish and ( not everything_saved ):
-                    self.save_data_products( 'final', ds )
+            elif mustdofakes:
+                # Try to free up some memory of stuff we don't need any more in the datastore,
+                #   to reduce overall memory usage.  (We're gonna create new copies of all of
+                #   this with the fake subtraction.)
+                # ...this doesn't do much.  The peak usage of fakeanalysis is still high (~900MB
+                #   more than subtraction, for test decam images).  Maybe it's the large number
+                #   of cutouts?  Dunno.  Probably worth looking into.  Python encourages you to
+                #   waste memory by making it so convenient to stuff references to things all
+                #   over the place.  Security schmeurity, there are advantages to the C way of
+                #   doing things were you know you can free stuff and aren't dependent on a
+                #   mysterious garbage collector and can keep your memory usage from getting out
+                #   of hand.
+                if ds.sub_image is not None:
+                    ds.sub_image.free()
+                    ds.sub_image = None
+                    # TODO : this is in the weeds.  This function shouldn't
+                    #   have to know about internals of subtraction methods
+                    #   Related to Issue #350.
+                    for prop in [ 'zogy_score', 'zogy_alpha', 'zogy_alpha_err', 'zogy_psf' ]:
+                        if hasattr( ds, prop ) and ( getattr( ds, prop ) is not None ):
+                            setattr( ds, prop, None )
 
-                # Parallel pipeline path for fake injection
-                mustdofakes = ( all( s in stepstodo
-                                     for s in [ 'subtraction', 'detection', 'cutting',
-                                                'measuring', 'scoring' ] )
-                                and ( self.pars.inject_fakes ) )
-                if mustdofakes and ( self.pars.do_not_load or self.pars.do_not_save ):
-                    SCLogger.warning( "Skipping fake injection when either do_not_load "
-                                      "or do_not_save is set.  (TODO: think about this.)" )
+                t_start = time.perf_counter()
+                if ds.update_memory_usages:
+                    import tracemalloc
+                    tracemalloc.reset_peak()   # start accounting for peak memory usage from here
 
-                elif mustdofakes:
-                    # Try to free up some memory of stuff we don't need any more in the datastore,
-                    #   to reduce overall memory usage.  (We're gonna create new copies of all of
-                    #   this with the fake subtraction.)
-                    # ...this doesn't do much.  The peak usage of fakeanalysis is still high (~900MB
-                    #   more than subtraction, for test decam images).  Maybe it's the large number
-                    #   of cutouts?  Dunno.  Probably worth looking into.  Python encourages you to
-                    #   waste memory by making it so convenient to stuff references to things all
-                    #   over the place.  Security schmeurity, there are advantages to the C way of
-                    #   doing things were you know you can free stuff and aren't dependent on a
-                    #   mysterious garbage collector and can keep your memory usage from getting out
-                    #   of hand.
-                    if ds.sub_image is not None:
-                        ds.sub_image.free()
-                        ds.sub_image = None
-                        # TODO : this is in the weeds.  This function shouldn't
-                        #   have to know about internals of subtraction methods
-                        #   Related to Issue #350.
-                        for prop in [ 'zogy_score', 'zogy_alpha', 'zogy_alpha_err', 'zogy_psf' ]:
-                            if hasattr( ds, prop ) and ( getattr( ds, prop ) is not None ):
-                                setattr( ds, prop, None )
+                # Turn off runtime and memory usage tracking inside
+                #  pipeline objects, because we want to do it as
+                #  a block for fake analysis.
+                orig_update_runtimes = ds.update_runtimes
+                orig_update_memory_usages = ds.update_memory_usages
+                try:
+                    ds.update_runtimes = False
+                    ds.update_memory_usages = False
 
-                    t_start = time.perf_counter()
-                    if ds.update_memory_usages:
+                    SCLogger.info( f"Injecting fakes on to image id {ds.image.id}" )
+                    fakeds = self.fakeinjector.run( ds )
+                    ds.fakes = fakeds.fakes
+                    if self.pars.save_at_finish:
+                        ds.fakes.save()
+                        ds.fakes.insert()
+
+                    for step, procobj in zip( [ 'subtraction', 'detection', 'cutting', 'measuring', 'scoring' ],
+                                              [ self.subtractor, self.detector, self.cutter,
+                                                self.measurer, self.scorer ] ):
+                        SCLogger.info( f"Running {step} with fake-injected image id {ds.image.id}" )
+                        fakeds = procobj.run( fakeds, do_not_load=self.pars.do_not_load )
+
+                    SCLogger.info( f"Looking to see which fakes are detected on fake-injected subtraction "
+                                   f"of image id {ds.image.id}" )
+                    ds.fakeanal = self.fakeinjector.analyze_fakes( fakeds, ds )
+                    ds.fakeanal.orig_deepscore_set_id = ds.deepscore_set.id
+                    if self.pars.save_at_finish:
+                        ds.fakeanal.save()
+                        ds.fakeanal.insert()
+
+                    if orig_update_runtimes:
+                        ds.runtimes[ 'fakeanalysis' ] = time.perf_counter() - t_start
+                    if orig_update_memory_usages:
                         import tracemalloc
-                        tracemalloc.reset_peak()   # start accounting for peak memory usage from here
+                        ds.memory_usages[ 'fakeanalysis' ] = tracemalloc.get_traced_memory()[1] / 1024**2  # in MiB
 
-                    # Turn off runtime and memory usage tracking inside
-                    #  pipeline objects, because we want to do it as
-                    #  a block for fake analysis.
-                    orig_update_runtimes = ds.update_runtimes
-                    orig_update_memory_usages = ds.update_memory_usages
-                    try:
-                        ds.update_runtimes = False
-                        ds.update_memory_usages = False
+                    ds.update_report( 'fakeanalysis' )
+                finally:
+                    ds.update_runtimes = orig_update_runtimes
+                    ds.update_memory_usages = orig_update_memory_usages
 
-                        SCLogger.info( f"Injecting fakes on to image id {ds.image.id}" )
-                        fakeds = self.fakeinjector.run( ds )
-                        ds.fakes = fakeds.fakes
-                        if self.pars.save_at_finish:
-                            ds.fakes.save()
-                            ds.fakes.insert()
+            ds.finalize_report()
 
-                        for step, procobj in zip( [ 'subtraction', 'detection', 'cutting', 'measuring', 'scoring' ],
-                                                  [ self.subtractor, self.detector, self.cutter,
-                                                    self.measurer, self.scorer ] ):
-                            SCLogger.info( f"Running {step} with fake-injected image id {ds.image.id}" )
-                            fakeds = procobj.run( fakeds, do_not_load=self.pars.do_not_load )
-
-                        SCLogger.info( f"Looking to see which fakes are detected on fake-injected subtraction "
-                                       f"of image id {ds.image.id}" )
-                        ds.fakeanal = self.fakeinjector.analyze_fakes( fakeds, ds )
-                        ds.fakeanal.orig_deepscore_set_id = ds.deepscore_set.id
-                        if self.pars.save_at_finish:
-                            ds.fakeanal.save()
-                            ds.fakeanal.insert()
-
-                        if orig_update_runtimes:
-                            ds.runtimes[ 'fakeanalysis' ] = time.perf_counter() - t_start
-                        if orig_update_memory_usages:
-                            import tracemalloc
-                            ds.memory_usages[ 'fakeanalysis' ] = tracemalloc.get_traced_memory()[1] / 1024**2  # in MiB
-
-                        ds.update_report( 'fakeanalysis' )
-                    finally:
-                        ds.update_runtimes = orig_update_runtimes
-                        ds.update_memory_usages = orig_update_memory_usages
-
-                ds.finalize_report()
-
-                return ds
+            return ds
 
         except Exception as e:
             if self.pars.save_on_exception and ( ds is not None ):

@@ -2,7 +2,6 @@ import pathlib
 import random
 import subprocess
 import time
-import warnings
 
 import numpy as np
 import numpy.lib.recfunctions as rfn
@@ -285,9 +284,10 @@ class ParsDetector(Parameters):
             name = 'subconfigs_noncritical',
             default = {
                 'choice_params': {
-                    # Parent directory to look for config files and tables. If None, uses CODE_ROOT
+                    # Parent directory to look for config files and tables. If None, uses what
+                    #   was installed with the seechange package
                     'config_dir': None,
-                    'gaia_density_catalog': 'share/gaia_density/gaia_healpix_density.pq'
+                    'gaia_density_catalog': 'gaia_density/gaia_healpix_density.pq'
                 },
                 'subconfigs': {
                     'extragalactic': {
@@ -741,7 +741,7 @@ class Detector( ProcessObject ):
 
             snr = sources.apfluxadu()[0] / sources.apfluxadu()[1]
             if snr.min() > 0.75 * self.pars.snr_threshold:
-                warnings.warn( "SExtractor may not have detected everything down to your threshold." )
+                SCLogger.warning( "SExtractor may not have detected everything down to your threshold." )
             w = np.where( snr >= self.pars.snr_threshold )
             SCLogger.debug( f"{len(w[0])} out of {len(sources.data)} sources above the SNR cut of "
                             f"{self.pars.snr_threshold}" )

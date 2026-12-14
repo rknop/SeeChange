@@ -16,7 +16,7 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.schema import UniqueConstraint
 
-from seechange.models.base import Base, UUIDMixin, PsycopgConnection
+from seechange.models.base import Base, UUIDMixin, PGDB
 from seechange.models.enums_and_bitflags import CalibratorTypeConverter, CalibratorSetTypeConverter, FlatTypeConverter
 
 from seechange.util.logger import SCLogger
@@ -265,18 +265,17 @@ class CalibratorFileDownloadLock(Base, UUIDMixin):
                     return
 
             # SCLogger.debug( "Updating heartbeat." )
-            with PsycopgConnection() as conn:
-                cursor = conn.cursor()
+            with PGDB() as pgdb:
                 q = ( f"UPDATE calibfile_downloadlock SET modified=%(now)s "
                       f"WHERE instrument=%(inst)s "
                       f"  AND sensor_section{' IS NULL' if section is None else '=%(sec)s'} "
                       f"  AND _calibrator_set{' IS NULL' if calibset is None else '=%(calibset)s'} "
                       f"  AND _type{' IS NULL' if calibtype is None else '=%(calibtype)s'} "
                       f"  AND _flat_type{' IS NULL' if flattype is None else '=%(flattype)s'} " )
-                cursor.execute( q, { 'inst': instrument, 'sec': section, 'calibset': calibset,
-                                     'calibtype': calibtype, 'flattype': flattype,
-                                     'now': datetime.datetime.now( tz=datetime.UTC ) } )
-                conn.commit()
+                pgdb.execute( q, { 'inst': instrument, 'sec': section, 'calibset': calibset,
+                                   'calibtype': calibtype, 'flattype': flattype,
+                                   'now': datetime.datetime.now( tz=datetime.UTC ) } )
+                pgdb.commit()
 
 
     @classmethod
@@ -402,10 +401,9 @@ class CalibratorFileDownloadLock(Base, UUIDMixin):
             done = False
             while not done:
                 tsleep = min( sleepmax, sleepmin + math.fabs( random.normalvariate( mu=0., sigma=sleepsigma ) ) )
-                with PsycopgConnection() as conn:
-                    cursor = conn.cursor( row_factory=psycopg.rows.dict_row )
+                with PGDB() as pgdb:
                     try:
-                        cursor.execute( "LOCK TABLE calibfile_downloadlock NOWAIT" )
+                        pgdb.execute( "LOCK TABLE calibfile_downloadlock NOWAIT" )
                     except psycopg.errors.LockNotAvailable:
                         if totsleep > maxsleep:
                             raise RuntimeError( f"Failed to get the lock on calibfile_downloadlock after "
@@ -417,8 +415,7 @@ class CalibratorFileDownloadLock(Base, UUIDMixin):
                         continue
 
                     now = datetime.datetime.now( tz=datetime.UTC )
-                    cursor.execute( f"SELECT * FROM calibfile_downloadlock {whereclause}", subdict )
-                    rows = cursor.fetchall()
+                    rows = pgdb.execute( f"SELECT * FROM calibfile_downloadlock {whereclause}", subdict )
                     if len(rows) != 0:
                         # Somebody else has the lock.  Be suspicious.  See if the hearbeat has been updated.
                         if now - rows[0]['modified'] < datetime.timedelta( seconds=heartbeat_timeout ):
@@ -437,20 +434,20 @@ class CalibratorFileDownloadLock(Base, UUIDMixin):
                             newdict = subdict.copy()
                             newdict['now'] = now
                             SCLogger.debug( "Existing lock is too old, claiming it." )
-                            cursor.execute( f"UPDATE calibfile_downloadlock SET modified=%(now)s {whereclause}",
-                                            newdict )
-                            conn.commit()
+                            pgdb.execute( f"UPDATE calibfile_downloadlock SET modified=%(now)s {whereclause}",
+                                          newdict )
+                            pgdb.commit()
                             done = True
                     else:
                         # The row didn't exist!  Make it!
                         SCLogger.debug( "Creating lock row." )
                         insertdict = subdict.copy()
                         insertdict['id'] = uuid.uuid4()
-                        cursor.execute( "INSERT INTO calibfile_downloadlock(_id,instrument,sensor_section,"
-                                        "                                   _calibrator_set,_type,_flat_type ) "
-                                        "VALUES (%(id)s,%(inst)s,%(sec)s,%(calibset)s,%(calibtype)s,%(flattype)s)",
-                                        insertdict )
-                        conn.commit()
+                        pgdb.execute( "INSERT INTO calibfile_downloadlock(_id,instrument,sensor_section,"
+                                      "                                   _calibrator_set,_type,_flat_type ) "
+                                      "VALUES (%(id)s,%(inst)s,%(sec)s,%(calibset)s,%(calibtype)s,%(flattype)s)",
+                                      insertdict )
+                        pgdb.commit()
                         done = True
 
             # Start a subprocess to regularly update the "modified" field of the
@@ -492,7 +489,6 @@ class CalibratorFileDownloadLock(Base, UUIDMixin):
             # kill us.  (That is, we'll end up with a couple of processes trying to download
             # the same file at the same time, which isn't enough to overload things.)
             if gotlock:
-                with PsycopgConnection() as conn:
-                    cursor = conn.cursor()
-                    cursor.execute( f"DELETE FROM calibfile_downloadlock {whereclause}", subdict )
-                    conn.commit()
+                with PGDB() as pgdb:
+                    pgdb.execute.execute( f"DELETE FROM calibfile_downloadlock {whereclause}", subdict )
+                    pgdb.commit()

@@ -15,7 +15,7 @@ from psycopg import sql
 import flask
 
 from util.util import asUUID
-from models.base import PsycopgConnection, PGDB
+from models.base import PGDB
 from models.enums_and_bitflags import KnownExposureStateConverter, ImageTypeConverter
 from models.instrument import Instrument
 
@@ -41,29 +41,29 @@ class ConductorBaseView( BaseView ):
     def restore_conductor_state( cls ):
         """This class method is called once upon module init."""
 
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
-            cursor.execute( "LOCK TABLE conductor_config" )
-            cursor.execute( "SELECT * FROM conductor_config" )
-            columns = { cursor.description[i][0]: i for i in range(len(cursor.description)) }
-            rows = cursor.fetchall()
+        with PGDB() as pgdb:
+            pgdb.execute( "LOCK TABLE conductor_config" )
+            rows, cols = pgdb.execute( "SELECT * FROM conductor_config" )
+            columns = { c: i for i, c in enumerate(cols) }
             if len( rows ) > 1:
                 raise RuntimeError( "Multiple rows in conductor config!" )
             if len( rows ) == 0:
-                cursor.execute( "INSERT INTO conductor_config(instrument_name, updateargs, update_timeout, "
-                                "                             pause_updates, hold_new_exposures, configchangetime, "
-                                "                             throughstep, pickuppartial) "
-                                "VALUES( %(inst)s, %(upda)s, %(updt)s, %(pause)s, %(hold)s, "
-                                "        %(t)s, %(through)s, %(partial)s )",
-                                { 'inst': cls.instrument_name,
-                                  'upda': cls.updateargs,
-                                  'updt': cls.update_timeout,
-                                  'pause': cls.pause_updates,
-                                  'hold': cls.hold_new_exposures,
-                                  't': datetime.datetime.now( tz=datetime.UTC ),
-                                  'through': cls.throughstep,
-                                  'partial': cls.pickuppartial } )
-                conn.commit()
+                q = sql.SQL( textwrap.dedent(
+                    """\
+                    INSERT INTO conductor_config(instrument_name, updateargs, update_timeout,
+                                                 pause_updates, hold_new_exposures, configchangetime, "
+                                                 throughstep, pickuppartial)
+                    VALUES( {inst}, {upda}, {updt}, {pause}, {hold}, {t}, {through}, {partial} )
+                    """
+                ) ).format( inst=cls.instrument_name,
+                            upda=cls.updateargs,
+                            updt=cls.update_timeout,
+                            pause=cls.pause_updates,
+                            hold=cls.hold_new_exposures,
+                            t=datetime.datetime.now( tz=datetime.UTC ),
+                            through=cls.throughstep,
+                            partial=cls.pickuppartial } )
+                pgdb.commit()
             else:
                 row = rows[0]
                 cls.instrument_name = row[ columns[ 'instrument_name' ] ]
@@ -204,20 +204,22 @@ class UpdateParameters( ConductorBaseView ):
         res['oldsconfig'] = curstatus
 
         ConductorBaseView.configchangetime = res['configchangetime']
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
-            cursor.execute( "UPDATE conductor_config SET instrument_name=%(inst)s, updateargs=%(upda)s, "
-                            "                            update_timeout=%(updt)s, pause_updates=%(pause)s, "
-                            "                            hold_new_exposures=%(hold)s, configchangetime=%(t)s, "
-                            "                            throughstep=%(through)s, pickuppartial=%(partial)s ",
-                            { 'inst': res['instrument'],
-                              'upda': psycopg.types.json.Jsonb(res['updateargs']),
-                              'updt': res['timeout'],
-                              'pause': bool( res['pause'] ),
-                              'hold': bool( res['hold'] ),
-                              't': res['configchangetime'],
-                              'through': ConductorBaseView.throughstep,
-                              'partial': ConductorBaseView.pickuppartial } )
+        with PGDB() as pgdb:
+            q = sql.SQL( textwrap.dedent(
+                """\
+                UPDATE conductor_config SET instrument_name={inst}, updateargs={upda},
+                                            update_timeout={updt}, pause_updates={pause},
+                                            hold_new_exposures={hold}, configchangetime={t},
+                                            throughstep={through}, pickuppartial={partial}
+                """
+            ) ).format( inst=res['instrument'],
+                        upda=psycopg.types.json.Jsonb(res['updateargs']),
+                        updt=res['timeout'],
+                        pause=bool( res['pause'] ),
+                        hold=bool( res['hold'] ),
+                        t=res['configchangetime'],
+                        through=ConductorBaseView.throughstep,
+                        partial=ConductorBaseView.pickuppartial )
             conn.commit()
 
         return res
@@ -358,9 +360,8 @@ class RequestExposure( ConductorBaseView ):
         # ****
 
         knownexp_id = None
-        with PsycopgConnection() as dbcon:
-            cursor = dbcon.cursor( row_factory=psycopg.rows.dict_row )
-            cursor.execute( "LOCK TABLE knownexposures" )
+        with PGDB( dictcursor=True ) as pgdb:
+            pgdb.execute( "LOCK TABLE knownexposures" )
 
             # Select the lowest-mjd exposure in the "ready" state (1)
             q = sql.SQL( "SELECT _id, cluster_id FROM knownexposures\n"
@@ -377,19 +378,19 @@ class RequestExposure( ConductorBaseView ):
             # ****
 
             q += sql.SQL( "ORDER BY mjd" )
-            cursor.execute( q, subdict )
+            rows = pgdb.execute( q, subdict )
             rows = cursor.fetchall()
             if len(rows) > 0:
                 knownexp_id = rows[0]['_id']
                 # Set state to claimed (2), update the claim time and the cluster id
-                cursor.execute( "UPDATE knownexposures "
-                                "SET cluster_id=%(cluster_id)s, claim_time=NOW(), start_time=NULL, release_time=NULL, "
-                                "    _state=2, node_id=NULL, machine_name=NULL "
-                                "WHERE _id=%(id)s",
-                                { 'id': knownexp_id, 'cluster_id': args['cluster_id'] } )
-                cursor.execute( "SELECT throughstep FROM conductor_config" )
-                throughstep = cursor.fetchone()[ 'throughstep' ]
-                dbcon.commit()
+                pgdb.execute( "UPDATE knownexposures "
+                              "SET cluster_id=%(cluster_id)s, claim_time=NOW(), start_time=NULL, release_time=NULL, "
+                              "    _state=2, node_id=NULL, machine_name=NULL "
+                              "WHERE _id=%(id)s",
+                              { 'id': knownexp_id, 'cluster_id': args['cluster_id'] } )
+                rows = pgdb.execute( "SELECT throughstep FROM conductor_config" )
+                throughstep = rows[0]['throughstep']
+                pgdb.commit()
 
         if knownexp_id is not None:
             return { 'status': 'available',
@@ -632,11 +633,10 @@ class SetKnownExposureState( ConductorBaseView ):
         if len( args['knownexposure_ids'] ) == 0:
             raise ValueError( "Must have at least one in knownexposure_ids to do anything" )
 
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
-            cursor.execute( "UPDATE knownexposures SET _state=%(state)s WHERE _id=ANY(%(ids)s)",
-                            { 'state': state, 'ids': args['knownexposure_ids'] } )
-            conn.commit()
+        with PGDB() as pgdB:
+            pgdb.execute( "UPDATE knownexposures SET _state=%(state)s WHERE _id=ANY(%(ids)s)",
+                          { 'state': state, 'ids': args['knownexposure_ids'] } )
+            pgdb.commit()
 
         return { 'status': 'ok',
                  'state': KnownExposureStateConverter.to_string( state ),
@@ -650,12 +650,11 @@ class DeleteKnownExposures( ConductorBaseView ):
         args = flask.request.json
         if 'knownexposure_ids' not in args:
             return "Error, must pass knownexposure_ids in JSON post body", 422
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
-            cursor.execute( "DELETE FROM knownexposures WHERE _id=ANY(%(expids)s)",
-                            { 'expids': args['knownexposure_ids'] } )
-            ndel = cursor.rowcount
-            conn.commit()
+        with PGDB() as pgdb:
+            pgdb.execute( "DELETE FROM knownexposures WHERE _id=ANY(%(expids)s)",
+                          { 'expids': args['knownexposure_ids'] } )
+            ndel = pgdb.cursor.rowcount
+            pgdb.commit()
             return { 'status': 'ok', 'num_deleted': ndel }
 
 
@@ -666,14 +665,13 @@ class FullyClearClusterClaim( ConductorBaseView ):
         args = flask.request.json
         if 'knownexposure_ids' not in args:
             return "Error, must pass knownexposure_ids in JSON post body", 422
-        with PsycopgConnection() as conn:
-            cursor = conn.cursor()
-            cursor.execute( "UPDATE knownexposures SET cluster_id=NULL, node_id=NULL, machine_name=NULL, "
-                            "  claim_time=NULL, start_time=NULL, release_time=NULL "
-                            "WHERE _id=ANY(%(expids)s)",
-                            { 'expids': args['knownexposure_ids'] } )
-            nmod = cursor.rowcount
-            conn.commit()
+        with PGDB() as pgdb:
+            pgdb.execute( "UPDATE knownexposures SET cluster_id=NULL, node_id=NULL, machine_name=NULL, "
+                          "  claim_time=NULL, start_time=NULL, release_time=NULL "
+                          "WHERE _id=ANY(%(expids)s)",
+                          { 'expids': args['knownexposure_ids'] } )
+            nmod = pgdb.cursor.rowcount
+            pgdb.commit()
             return { 'status': 'ok', 'num_cleared': nmod }
 
 

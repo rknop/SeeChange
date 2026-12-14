@@ -13,7 +13,7 @@ import astropy.time
 import astropy.units as u
 from astropy.io import fits
 
-from seechange.models.base import FileOnDiskMixin, PsycopgConnection
+from seechange.models.base import FileOnDiskMixin, PGDB
 from seechange.models.provenance import Provenance
 from seechange.models.image import Image
 from seechange.models.instrument import ( Instrument,
@@ -968,11 +968,9 @@ class LS4Cam(Instrument):
         expinfo = self._figure_out_exposure_many_files_or_single( filepath, origin_identifier=origin_identifier )
         provenance = self.get_exposure_provenance( proc_type=proc_type, method=method, code_version=code_version )
 
-        with PsycopgConnection() as pgcon:
-            cursor = pgcon.cursor( row_factory=psycopg.rows.dict_row )
-            cursor.execute( "SELECT * FROM exposures WHERE origin_identifier=%(id)s",
-                            { 'id': expinfo.origin_identifier } )
-            rows = cursor.fetchall()
+        with PGDB( dictcursor=True ) as pgdb:
+            rows = pgdb.execute( "SELECT * FROM exposures WHERE origin_identifier=%(id)s",
+                                 { 'id': expinfo.origin_identifier } )
             if len(rows) > 0:
                 if len(rows) > 1:
                     raise RuntimeError( "This should never happen" )

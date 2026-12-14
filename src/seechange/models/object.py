@@ -18,8 +18,7 @@ from sqlalchemy.schema import UniqueConstraint
 from astropy.coordinates import SkyCoord
 import astropy.units
 
-from seechange.models.base import ( Base, PGDB, SeeChangeBase, PsycopgConnection, UUIDMixin,
-                                    HasProvenance, SpatiallyIndexed )
+from seechange.models.base import Base, PGDB, SeeChangeBase, UUIDMixin, HasProvenance, SpatiallyIndexed
 from seechange.models.provenance import Provenance
 from seechange.models.image import Image
 from seechange.models.zero_point import ZeroPoint
@@ -701,14 +700,13 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
             if gaiamatch_radius is None:
                 raise ValueError( "Must supply gaiamatch_radius" )
 
-        with PsycopgConnection( connection ) as conn:
+        with PGDB( connection ) as pgdb:
             neednew = []
-            cursor = conn.cursor()
             for m in measurements:
-                cursor.execute( ( "SELECT _id  FROM objects WHERE "
-                                  "  q3c_radial_query( ra, dec, %(ra)s, %(dec)s, %(radius)s ) "
-                                  "  AND is_test=%(test)s" ),
-                                { 'ra': m.ra, 'dec': m.dec, 'radius': radius/3600., 'test': is_testing } )
+                rows = pgdb.execute( ( "SELECT _id  FROM objects WHERE "
+                                       "  q3c_radial_query( ra, dec, %(ra)s, %(dec)s, %(radius)s ) "
+                                       "  AND is_test=%(test)s" ),
+                                     { 'ra': m.ra, 'dec': m.dec, 'radius': radius/3600., 'test': is_testing } )
                 rows = cursor.fetchall()
                 if len(rows) > 0:
                     m.object_id = rows[0][0]
@@ -716,32 +714,32 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
                     neednew.append( m )
 
             # Free shared locks to reduce probability of database deadlock
-            conn.rollback()
+            pgdb.rollback()
 
             if ( not no_new ) and ( len(neednew) > 0 ):
                 # Names will get wasted if there are race conditions.  ¯\_(ツ)_/¯
                 names = cls.generate_names( number=len(neednew), year=year, month=month, day=day,
-                                            ra=m.ra, dec=m.dec, verifyunique=True, connection=conn,
+                                            ra=m.ra, dec=m.dec, verifyunique=True, connection=pgdb,
                                             nocommit=False )
                 for name, m in zip( names, neednew ):
                     # To avoid the race condition of multiple processes finding the same object
                     #   at the same time, lock the Object table (briefly!) and search again
                     try:
-                        cursor.execute( "LOCK TABLE objects" )
-                        cursor.execute( ( "SELECT _id FROM objects WHERE "
-                                          "  q3c_radial_query( ra, dec, %(ra)s, %(dec)s, %(radius)s ) "
-                                          "  AND is_test=%(test)s" ),
-                                        { 'ra': m.ra, 'dec': m.dec, 'radius': radius/3600., 'test': is_testing } )
+                        pgdb.execute( "LOCK TABLE objects" )
+                        rows = pgdb.execute( ( "SELECT _id FROM objects WHERE "
+                                               "  q3c_radial_query( ra, dec, %(ra)s, %(dec)s, %(radius)s ) "
+                                               "  AND is_test=%(test)s" ),
+                                             { 'ra': m.ra, 'dec': m.dec, 'radius': radius/3600., 'test': is_testing } )
                         rows = cursor.fetchall()
                         if len(rows) > 0:
-                            conn.rollback()
+                            pgdb.rollback()
                             m.object_id = rows[0][0]
                         else:
                             objid = uuid.uuid4()
-                            cursor.execute( ( "INSERT INTO objects(_id,ra,dec,name,is_test,is_bad) "
-                                              "VALUES(%(id)s, %(ra)s, %(dec)s, %(name)s, %(testing)s, FALSE)" ),
-                                            { 'id': objid, 'name': name, 'ra': m.ra, 'dec': m.dec,
-                                              'testing': is_testing } )
+                            pgdb.execute( ( "INSERT INTO objects(_id,ra,dec,name,is_test,is_bad) "
+                                            "VALUES(%(id)s, %(ra)s, %(dec)s, %(name)s, %(testing)s, FALSE)" ),
+                                          { 'id': objid, 'name': name, 'ra': m.ra, 'dec': m.dec,
+                                            'testing': is_testing } )
                             m.object_id = objid
                             if testsleep is not None:
                                 time.sleep( testsleep )
@@ -749,7 +747,7 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
                             # Make sure the object is committed even if one
                             #  of the get_object_matches does a database
                             #  rollback.
-                            conn.commit()
+                            pgdb.commit()
 
                             # Don't care about the return value for the matches,
                             #   just making sure the database is loaded for
@@ -769,7 +767,7 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
 
                     finally:
                         # Make sure database locks are released
-                        conn.rollback()
+                        pgdb.rollback()
 
 
     @classmethod
@@ -888,26 +886,24 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
         if ( ( "%a" in formatstr ) or ( "%A" in formatstr ) or ( "%n" in formatstr ) ):
             if not isinstance( year, numbers.Integral ):
                 raise ValueError( "Use of %a, %A, or %n requires integer year" )
-            with PsycopgConnection( connection ) as conn:
-                cursor = conn.cursor()
-                cursor.execute( "LOCK TABLE object_name_max_used" )
-                cursor.execute( "SELECT year, maxnum FROM object_name_max_used WHERE year=%(year)s",
+            with PGDB() as pgdb:
+                pgdb.execute( "LOCK TABLE object_name_max_used" )
+                rows = pgdb.execute( "SELECT year, maxnum FROM object_name_max_used WHERE year=%(year)s",
                                 { 'year': year } )
-                rows = cursor.fetchall()
                 if len(rows) == 0:
                     firstnum = 0
-                    cursor.execute( "INSERT INTO object_name_max_used(year, maxnum) VALUES (%(year)s,%(num)s)",
-                                    { 'year': year, 'num': number-1 } )
+                    pgdb.execute( "INSERT INTO object_name_max_used(year, maxnum) VALUES (%(year)s,%(num)s)",
+                                  { 'year': year, 'num': number-1 } )
                 else:
                     # len(rows) will never be >1 because year is the primary key
                     firstnum = rows[0][1] + 1
-                    cursor.execute( "UPDATE object_name_max_used SET maxnum=%(num)s WHERE year=%(year)s",
-                                    { 'year': year, 'num': firstnum + number - 1 } )
+                    pgdb.execute( "UPDATE object_name_max_used SET maxnum=%(num)s WHERE year=%(year)s",
+                                  { 'year': year, 'num': firstnum + number - 1 } )
                 if not nocommit:
-                    conn.commit()
+                    pgdb.commit()
 
                 # Make sure locks get freed
-                conn.rollback()
+                pgdb.rollback()
 
         # Make a rng if we need it for random letters
         rng = None
@@ -966,16 +962,14 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
                 raise ValueError( f"Newly generated names contain duplicates: {names}" )
 
             # Make sure none of the names are already in the database.
-            with PsycopgConnection( connection ) as conn:
-                cursor = conn.cursor()
-                cursor.execute( "SELECT name FROM objects WHERE name=ANY(%(names)s)", { 'names': names } )
-                rows = cursor.fetchall()
+            with PGDB() as pgdb:
+                rows = pgdb.execute( "SELECT name FROM objects WHERE name=ANY(%(names)s)", { 'names': names } )
                 if len(rows) != 0:
                     raise ValueError( f"{len(rows)} of {len(names)} newly generated names already exist in the "
                                       f"database: {[r[0] for r in rows]}" )
 
                 # Make sure to release any shared locks
-                conn.rollback()
+                pgdb.rollback()
 
         return names
 
@@ -1685,13 +1679,12 @@ class ObjectCatalogMatch:
     """
 
     @classmethod
-    def _get_existing_matches( cls, objid, radius, cursor ):
+    def _get_existing_matches( cls, objid, radius, pgdb ):
         mrad = int( radius * 1000. )
-        cursor.execute( f"SELECT {','.join(cls.tablekeys)} FROM {cls.__tablename__} "
-                        f"WHERE object_id=%(objid)s AND match_radius=%(rad)s "
-                        f"ORDER BY dist",
-                        { 'objid': objid, 'rad': mrad } )
-        rows = cursor.fetchall()
+        rows = pgdb.execute( f"SELECT {','.join(cls.tablekeys)} FROM {cls.__tablename__} "
+                             f"WHERE object_id=%(objid)s AND match_radius=%(rad)s "
+                             f"ORDER BY dist",
+                             { 'objid': objid, 'rad': mrad } )
 
         found_existing = False
         matches = []
@@ -1700,9 +1693,9 @@ class ObjectCatalogMatch:
             matches = [ cls.create( **r ) for r in rows ]
             matches.sort( key=lambda o: o.dist )
         else:
-            cursor.execute( f"SELECT * FROM {cls.nomatchtable} WHERE object_id=%(objid)s AND match_radius=%(rad)s ",
-                            { 'objid': objid, 'rad': mrad } )
-            rows = cursor.fetchall()
+            rows = pgdb.execute( f"SELECT * FROM {cls.nomatchtable} "
+                                 "WHERE object_id=%(objid)s AND match_radius=%(rad)s ",
+                                 { 'objid': objid, 'rad': mrad } )
             if len(rows) > 0:
                 found_existing = True
 
@@ -1761,13 +1754,12 @@ class ObjectCatalogMatch:
         if not isinstance( radius, numbers.Real ):
             raise TypeError( f"Radius {radius} isn't a float." )
 
-        with PsycopgConnection( con ) as dbcon:
+        with PGDB( con, dictcursor=True ) as pgdb:
             try:
-                cursor = dbcon.cursor( row_factory=psycopg.rows.dict_row )
                 matches = None
 
                 # Get existing matches
-                found_existing, matches = cls._get_existing_matches( objid, radius, cursor )
+                found_existing, matches = cls._get_existing_matches( objid, radius, pgdb )
                 if found_existing and not verify_existing:
                     return matches
 
@@ -1778,17 +1770,18 @@ class ObjectCatalogMatch:
                 #   idle in transaction sitting around that read that
                 #   table, it'll stop the other process from locking the
                 #   table.
-                dbcon.rollback()
+                pgdb.rollback()
 
                 # For one reason or another, we have to find new matches
-                cursor.execute( "SELECT ra,dec FROM objects WHERE _id=%(id)s", { 'id': objid } )
+                rows = pgdb.execute( "SELECT ra,dec FROM objects WHERE _id=%(id)s", { 'id': objid } )
+                row = rows[0]
                 row = cursor.fetchone()
                 ra = row['ra']
                 dec = row['dec']
                 newmatches = cls._generate_new_matches( objid, ra, dec, radius, **kwargs )
 
                 # Make sure to free shared locks
-                dbcon.rollback()
+                pgdb.rollback()
 
                 if found_existing:
                     if not cls._compare_matches( matches, newmatches ):
@@ -1809,8 +1802,8 @@ class ObjectCatalogMatch:
                     #   _generate_new_matches process, which could be
                     #   long.  (An external server could be slow, for
                     #   example.)
-                    cursor.execute( f"LOCK TABLE {cls.__tablename__}" )
-                    found_existing, matches = cls._get_existing_matches( objid, radius, cursor )
+                    pgdb.execute( f"LOCK TABLE {cls.__tablename__}" )
+                    found_existing, matches = cls._get_existing_matches( objid, radius, pgdb )
                     if found_existing:
                         if not cls._compare_matches( matches, newmatches ):
                             raise RuntimeError( f"Another process acquired and saved catalog matches for "
@@ -1818,23 +1811,23 @@ class ObjectCatalogMatch:
                     else:
                         if len(newmatches) == 0:
                             # Create the entry that flags that there were no matches
-                            cursor.execute( f"INSERT INTO {cls.nomatchtable}(object_id, match_radius) "
-                                            f"VALUES(%(objid)s, %(mrad)s)",
-                                            { 'objid': objid, 'mrad': int( radius * 1000 ) } )
+                            pgdb.execute( f"INSERT INTO {cls.nomatchtable}(object_id, match_radius) "
+                                          f"VALUES(%(objid)s, %(mrad)s)",
+                                          { 'objid': objid, 'mrad': int( radius * 1000 ) } )
                         else:
                             keys = ",".join( cls.tablekeys )
                             valuesmess = ",".join( f"%({k})s" for k in cls.tablekeys )
                             for mat in newmatches:
                                 values = { k: getattr( mat, k ) for k in cls.tablekeys }
-                                cursor.execute( f"INSERT INTO {cls.__tablename__}({keys}) VALUES({valuesmess})",
-                                                values )
-                        dbcon.commit()
+                                pgdb.execute( f"INSERT INTO {cls.__tablename__}({keys}) VALUES({valuesmess})",
+                                              values )
+                        pgdb.commit()
 
                 return newmatches
 
             finally:
                 # Make sure any held table locks are released
-                dbcon.rollback()
+                pgdb.rollback()
 
 
 class NoLegacySurveyMatches( Base ):
@@ -1911,7 +1904,7 @@ class ObjectLegacySurveyMatch( Base, ObjectCatalogMatch ):
 
         Searches the liuserver for nearby objects, creates database
         entries.  May or may not commit them.  (If you pass a
-        PsycopgConnection in con and don't set commit=True, then
+        database connection in con and don't set commit=True, then
         the added entries will *not* be committed to the database.)
 
         Parameters
