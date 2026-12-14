@@ -1,3 +1,12 @@
+# To install the webap code for bind-mounting
+#    cd SeeChange
+#    ./configure --with-installdir=/global/cfs/cdirs/m4616/seechange-deployment/production/install_webap/lib
+#    make install
+#    cp -p default_config.yaml /global/cfs/cdirs/m4616/seechange-deployment/production/install_webap
+#    cp -p pipeline_config.yaml /global/cfs/cdirs/m4616/seechange-deployment/production/install_webap
+#    cp -p site_config.yaml /global/cfs/cdirs/m4616/seechange-deployment/production/install_webap
+#    cd webap
+#    make INSTALLDIR=/global/cfs/cdirs/m4616/seechange-deployment/production/install_webap/webap install
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -59,6 +68,12 @@ spec:
         - mountPath: /archive
           name: seechange-archive-dir
           readOnly: true
+        # Comment these next two out (and in volumes below) to use
+        #   the code baked into the Dockerfile
+        - mountPath: /webap_code
+          name: webap-code
+        - mountPath: /seechange
+          name: seechange-install
       dnsConfig: {}
       dnsPolicy: ClusterFirst
       restartPolicy: Always
@@ -80,6 +95,16 @@ spec:
       - name: seechange-archive-dir
         hostPath:
           path: /global/cfs/cdirs/ls4/archive-ls4
+          type: Directory
+      # Comment these next two out (and in volumeMounts above) to use
+      #   the code baked into the Dockerfile
+      - name: webap-code
+        hostPath:
+          path: /global/cfs/cdirs/m4616/seechange-deployment/production/install_webap/webap
+          type: Directory
+      - name: seechange-install
+        hostPath:
+          path: /global/cfs/cdirs/m4616/seechange-deployment/production/install_webap/
           type: Directory
 ---
 apiVersion: v1

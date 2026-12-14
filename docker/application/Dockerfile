@@ -26,6 +26,7 @@
 #   included_code : with the Seechange code included, for production running
 #   bindmount_code : SeeChange code not included, must be bindmounted, for development (and maybe production)
 #   webap : The image that runs on the web ap.  NOTE: you must customize local_overrides.yaml for your case!
+#     The built-in case is for LS4 production running on NERSC Spin.
 #   test_bindmount : dev image including extra stuff for testing, must bindmount SeeChange
 #   test_included : dev image including extra stuff for testsing, SeeChange code embedded.
 #
@@ -40,7 +41,8 @@
 #       webap_build
 #   bindmount_code      ** One of these two is the primary
 #   included_code       **   production image
-#   webap
+#   webap_included
+#   webap_bindmount
 #   base_dev
 #     test_included
 #     test_bindmount    ** Image used in github CI tests
@@ -246,7 +248,7 @@ RUN python3 -mvenv /venv
 COPY requirements.txt /seechange/requirements.txt
 
 RUN source /venv/bin/activate \
-    && pip install --upgrade pip setuptools wheel \
+    && pip install --upgrade pip setuptools wheel pudb \
     && pip install  -r /seechange/requirements.txt
 
 

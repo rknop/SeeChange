@@ -887,7 +887,8 @@ class SeeChangeBase:
             if isinstance( col.type, sqlalchemy.dialects.postgresql.json.JSONB ) and ( val is not None ):
                 val = json.dumps( val, cls=NumpyAndUUIDJsonEncoder )
             elif isinstance( val, np.ndarray ):
-                val = list( val )
+                # numpy 0d arrays are very annoying
+                val = val.item() if val.ndim == 0 else list( val )
 
             # if isinstance( val, list ):
             #     # Gotta handle nans manually; it looks like psycopg

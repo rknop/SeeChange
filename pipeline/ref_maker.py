@@ -167,7 +167,7 @@ class ParsRefMaker(Parameters):
             (None, float),
             ( "When defining a reference, set the starting valid date this many days away from the times "
               "of the images combined into the reference.  If negative, this is how many days before the mjd "
-              "of the first image that was combined into the reference; if positive, days after th emjd of the "
+              "of the first image that was combined into the reference; if positive, days after the mjd of the "
               "last image that was combined into the reference.  Please don't make it 0. " ),
             critical=True
         )
@@ -260,6 +260,18 @@ class ParsRefMaker(Parameters):
             str,
             'The provenance of the ZeroPoint for images to be coadded into the reference.',
             critical=True
+        )
+
+        self.preexisting_image = self.add_par(
+            name = 'preexisting_image',
+            default = False,
+            par_types = bool,
+            docstring = ( "Instead of coadding references, just try to find a single pre-existing image "
+                          "with zeropoint provenance zp_prov_id.  This is what you'd use if you want to "
+                          "do single-image references (which isn't a good idea, but sometimes you "
+                          "gotta do what you gotta do).  Some other parameters (coadd-related parameters) "
+                          "become irrelevant if this is True." ),
+            critical = True
         )
 
         self.selection_criteria = self.add_par(
@@ -560,20 +572,24 @@ class RefMaker:
         )
         self.ref_prov.insert_if_needed( session )
 
-        zpprov = Provenance.get( self.pars.zp_prov_id, session=session )
-        if zpprov is None:
-            raise RuntimeError( f"Failed to find ZeroPoint provenance {self.pars.zp_prov_id}" )
-        upstreams = [ Provenance.get( self.pars.zp_prov_id, session=session ) ]
-        # Make the referencing an upstream of the coadd, because changes made to the referencing
-        #  could change the images we chose to put into the coadd.
-        upstreams.append( self.ref_prov )
+        if self.pars.preexisting_image:
+            raise NotImplementedError( "preexisting_image isn't yet implemented" )
+            self.coadd_provs = None
+        else:
+            zpprov = Provenance.get( self.pars.zp_prov_id, session=session )
+            if zpprov is None:
+                raise RuntimeError( f"Failed to find ZeroPoint provenance {self.pars.zp_prov_id}" )
+            upstreams = [ Provenance.get( self.pars.zp_prov_id, session=session ) ]
+            # Make the referencing an upstream of the coadd, because changes made to the referencing
+            #  could change the images we chose to put into the coadd.
+            upstreams.append( self.ref_prov )
 
-        self._coadd_pipeline.datastore = DataStore()
-        abswcs = ( self._coadd_pipeline.coadder.pars.alignment_index=='absolute' )
-        self.coadd_provs = self._coadd_pipeline.make_provenance_tree( None,
-                                                                      absolute_alignment_wcs=abswcs,
-                                                                      upstream_provs=upstreams,
-                                                                      pgdb=session )
+            self._coadd_pipeline.datastore = DataStore()
+            abswcs = ( self._coadd_pipeline.coadder.pars.alignment_index=='absolute' )
+            self.coadd_provs = self._coadd_pipeline.make_provenance_tree( None,
+                                                                          absolute_alignment_wcs=abswcs,
+                                                                          upstream_provs=upstreams,
+                                                                          pgdb=session )
 
 
 
@@ -845,8 +861,8 @@ class RefMaker:
             self.subtraction_minovfrac = self._config_subtraction_minovfrac
 
         # Figure out time ranges for searching for images to use in refs
-        self.start_time = None if self.pars.start_time is None else parse_dateobs( self.pars.start_time )
-        self.end_time = None if self.pars.end_time is None else parse_dateobs( self.pars.end_time )
+        self.start_time = None if self.pars.start_time is None else parse_dateobs( self.pars.start_time, output='mjd' )
+        self.end_time = None if self.pars.end_time is None else parse_dateobs( self.pars.end_time, output='mjd' )
         if self.pars.fiducial_start_delta_days is not None:
             if self.start_time is not None:
                 raise ValueError( "Can't give both start_time and fiducial_start_delta_days" )
@@ -874,12 +890,12 @@ class RefMaker:
             if self.start_time is not None:
                 raise ValueError( "Can't specify both a (start time or fiducial_start_delta_days) and "
                                   "a noncritical_start_time." )
-            self.start_time = parse_dateobs( noncritical_start_time )
+            self.start_time = parse_dateobs( noncritical_start_time, output='mjd' )
         if noncritical_end_time is not None:
             if self.end_time is not None:
                 raise ValueError( "Can't specify both a (end time or fiducial_end_delta_days) and "
                                   "a noncritical_end_time" )
-            self.end_time = parse_dateobs( noncritical_end_time )
+            self.end_time = parse_dateobs( noncritical_end_time, output='mjd' )
 
         if self.pars.time_window_days is not None:
             if ( self.start_time is not None ) and ( self.end_time is not None ):
@@ -1120,7 +1136,81 @@ class RefMaker:
             SCLogger.debug( "...no refernce found, returning None." )
             return None
 
-        ############### no reference found, need to build one! ################
+        ############### no reference found, need to find or one! ################
+
+        if self.pars.preexisting_image:
+            raise NotImplementedError( "preexisting image not implemented" )
+            # We don't actuall build reference images, we just search for one that fits.
+
+            clauses= []
+            if self.start_time is not None:
+                clauses.append( sql.SQL( "  AND i.mjd>={t}" ).format( t=self.start_time ) )
+            if self.end_time is not None:
+                clauses.append( sql.SQL( "  AND i.mjd<={t}" ).format( t=self.end_time ) )
+            for prop in self.pars.__image__query_pars__:
+                for minmax in [ 'min', 'max' ]:
+                    if getattr( self.pars, f'{minmax}_{prop}' ) is not None:
+                        clauses.append( sql.SQL( "  AND i.{prop}{ineq}{val}" )
+                                        .format( prop=sql.Identifier(prop),
+                                                 ineq=sql.SQL(">=" if minmax=='min' else "<="),
+                                                 val=getattr( self.pars, f'{minmax}_{prop}' ) ) )
+
+            # OMG RA crossing 0
+            #  (for that, same code (mostly) as can be found in Reference.get_references)
+            q = sql.SQL( textwrap.dedent(
+                """\
+                SELECT i._id, w.ra_good_00, w.ra_good_01, w.ra_good_10, w.ra_good_11,
+                       i.lim_mag_estimate, i.fwhm_estimate
+                FROM images
+                INNER JOIN source_lists s ON s.image_id=i._id
+                INNER JOIN psfs ON p.sources_id=s._id
+                INNER JOIN world_coordinates w ON w.sources_id=s._id
+                INNER JOIN zero_points z ON z.wcs_id=w._id
+                WHERE z.provenance_id={zpprovid}
+                  AND i.filter={filt}
+                  AND ( i.maxdec >= {dec0} AND i.mindec <= {dec1} )
+                  AND ( ( ( w.good_maxra >= w.good_minra AND {ra1} >= {ra0} ) AND
+                           w.good_maxra >= {ra0} AND w.good_minra <= {ra1} )
+                          OR
+                          ( w.good_maxra < w.good_minra AND {ra1} < {ra0} )
+                          OR
+                          ( ( w.good_maxra < w.good_minra AND {ra1} >= {ra0} AND {ra0} <= 180. ) AND
+                            w.good_maxra >= {ra0} )
+                          OR
+                          ( ( w.good_maxra < w.good_minra AND {ra1} >= {ra0} AND {ra0} > 180. ) AND
+                            w.good_minra <= {ra1} )
+                          OR
+                          ( ( w.good_maxra >= w.good_minra AND {ra1} < {ra0} AND w.good_maxra <= 180. ) AND
+                            w.good_minra <= {ra1} )
+                          OR
+                          ( ( w.good_maxra >= w.good_minra AND {ra1} < {ra0} AND w.good_maxra > 180. ) AND
+                            w.good_maxra >= {ra0} )
+                        )
+                {clauses}
+                """ ) ).format( zpprovid=self.pars.zp_prov_id,
+                                filt=self.self.filter,
+                                ra1=self.maxra if self.maxra is not None else self.ra,
+                                ra0=self.minra if self.minra is not None else self.ra,
+                                dec1=self.maxdec if self.maxdec is not None else self.dec,
+                                dec0=self.mindec if self.mindec is not None else self.mindec,
+                                sqf=self.pars.seeing_quality_factor,
+                                clauses=sql.SQL("\n").join( clauses )
+                               )
+            with PGDB() as pgdb:
+                rows = pgdb.execute( q )
+
+            # The SQL query just found images that *might* overlap enough.  Now we have to keep
+            #    only the ones that really do.
+
+            if len(rows) == 0:
+                SCLogger.debug( "Could not find a pre-existing image to use as a reference." )
+                return None
+
+            # ROB YOU WERE HERE, THIS ISN'T DONE YET.
+            # (Hence the NotImplementedError above.)
+
+
+        ############### build a reference ################
 
         SCLogger.debug( "No reference found, identifying images to build from." )
         images, match_pos, match_count = self.choose_reference_images_to_coadd( _do_not_parse_arguments=True )
@@ -1286,6 +1376,7 @@ class RefMaker:
             validity_start=t0,
             validity_end=t1
         )
+        SCLogger.debug( f"Built reference valid from {t0} to {t1}" )
 
         if self.pars.save_new_refs:
             SCLogger.debug( "Saving new reference to database." )
@@ -1337,6 +1428,8 @@ def main():
 
     parser.add_argument( "--instrument", default=argparse.SUPPRESS, help="TODO" )
     parser.add_argument( "-z", "--zp-prov-id", default=argparse.SUPPRESS, help="TODO" )
+
+    # TODO there are some parameters that don't have args
 
     parser.add_argument( "--start-time", default=argparse.SUPPRESS, help="TODO" )
     parser.add_argument( "--end-time", default=argparse.SUPPRESS, help="TODO" )
@@ -1478,7 +1571,7 @@ def main():
                      f"skyσ={row['noise']:.1f}, fwhm={row['fwhm_pixels']:.2f} pix\n" )
         strio.write( f"      5σ limiting magnitude is, maybe, {limag:.2f}\n" )
         nlsp = '\n        '
-        strio.write( f"      Combined {len(row['compimages'])} images:\n{nlsp.join(row['compimages'])}" )
+        strio.write( f"      Combined {len(row['compimages'])} images:{nlsp}{nlsp.join(row['compimages'])}" )
         SCLogger.info( strio.getvalue() )
 
         typ = ImageTypeConverter.to_string( row['_type'] )

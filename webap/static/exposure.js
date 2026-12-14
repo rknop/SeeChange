@@ -182,7 +182,7 @@ seechange.Exposure = class
         // Selection dropdowns in the detections div
         this.cutoutsdiv = null;
         if ( this.parenttabs.hasTab( this.detectionstab ) ) {
-            div = this.parenttabs.tabs[ this.detectionstab ];
+            div = this.parenttabs.divs[ this.detectionstab ];
             rkWebUtil.wipeDiv( div );
             p = rkWebUtil.elemaker( "p", div );
             this.cutoutsimage_dropdown = rkWebUtil.elemaker( "select", p,
@@ -723,10 +723,10 @@ seechange.Exposure = class
         let p;
 
         rkWebUtil.wipeDiv( this.cutoutsdiv );
-        this.parenttabs.selectTab( detectionstab );
+        this.parenttabs.selectTab( this.detectionstab );
 
         let sec = this.cutoutsimage_dropdown.value.toString();
-        let sans = this.cutoutssansmeasurements_checkbox.checked;
+        let sans = ! this.cutoutssansmeasurements_checkbox.checked;
         if ( sec == "_select_image" )
             return;
 
@@ -745,8 +745,8 @@ seechange.Exposure = class
             return
         }
 
-        let promise = this.get_image_promise(sec );
-        promise.then( (info) => { self.make_image_detail(info);
+        let promise = this.get_image_promise( sec );
+        promise.then( (info) => { self.make_image_details(info);
                                   this.image_objects[sec].listen( 'detections', detections_callback,
                                                                   'exposure_detections_listener' );
                                   self.image_objects[sec].show_detectionsdiv( sans ); } );

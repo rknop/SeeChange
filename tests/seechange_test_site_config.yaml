@@ -1,6 +1,12 @@
 preloads:
   - ../site_config.yaml
 
+db:
+  host: postgres
+  echoqueries: true
+  alwaysexplain: false
+  alwaysanalyze: false
+
 path:
   data_root: '/seechange/tests/test_filestore'
   data_temp: '/seechange/tests/test_tempdata'

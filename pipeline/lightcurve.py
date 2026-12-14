@@ -217,14 +217,6 @@ class ParsLightcurve(Parameters):
             critical = False
         )
 
-        self.provtag = self.add_par(
-            name = "provtag",
-            default = None,
-            par_types = ( str, None ),
-            docstring = "Save created provenancs to to this provenance tag.",
-            critical = False
-        )
-
         self.numprocs = self.add_par(
             name = "numprocs",
             default = 1,

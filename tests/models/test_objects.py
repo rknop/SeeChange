@@ -2,14 +2,18 @@ import pytest
 import uuid
 import time
 import types
+import numbers
 from multiprocessing import Process
 
 import numpy as np
-import sqlalchemy as sa
+import pandas
 import psycopg
+from psycopg import sql
 import psycopg.errors
+import sqlalchemy as sa
 
-from models.base import SmartSession, PsycopgConnection
+from models.base import SmartSession, PsycopgConnection, PGDB
+from models.provenance import Provenance
 from models.image import Image
 from models.zero_point import ZeroPoint
 from models.object import Object, ObjectLegacySurveyMatch, ObjectGaiaMatch
@@ -82,16 +86,18 @@ def test_generate_names():
         names = Object.generate_names( number=1, year=3502, formatstr="test_gen_name%Y%A", nocommit=False )
         assert names == [ "test_gen_name3502A" ]
 
-        names = Object.generate_names( number=26**3, year=3503, formatstr="test_gen_name%Y%a", nocommit=False )
+        names = Object.generate_names( number=26**3 + 26**2 + 26 + 1, year=3503,
+                                       formatstr="test_gen_name%Y%a", nocommit=False )
         assert names[0] == "test_gen_name3503a"
         assert names[25] == "test_gen_name3503z"
-        assert names[1*26 + 0] == "test_gen_name3503ba"
-        assert names[1*26 + 25] == "test_gen_name3503bz"
-        assert names[2*26 + 0] == "test_gen_name3503ca"
-        assert names[25*26 + 25] == "test_gen_name3503zz"
-        assert names[1*(26**2) + 0*26 + 0] == "test_gen_name3503baa"
-        assert names[25*(26**2) + 0*26 + 0] ==  "test_gen_name3503zaa"
-        assert names[25*(26**2) + 25*26 + 25] == "test_gen_name3503zzz"
+        assert names[1*26 + 0] == "test_gen_name3503aa"
+        assert names[1*26 + 25] == "test_gen_name3503az"
+        assert names[2*26 + 0] == "test_gen_name3503ba"
+        assert names[26*26 + 25] == "test_gen_name3503zz"
+        assert names[1*(26**2) + 1*26 + 0] == "test_gen_name3503aaa"
+        assert names[26*(26**2) + 1*26 + 0] ==  "test_gen_name3503zaa"
+        assert names[26*(26**2) + 26*26 + 25] == "test_gen_name3503zzz"
+        assert names[1*(26**3) + 1*(26**2) + 1*26 + 0] == "test_gen_name3503aaaa"
 
         names = Object.generate_names( number=1, year=3503, month=6, day=26, formatstr="test_gen_names_%Y_%m_%d" )
         assert names == [ 'test_gen_names_3503_06_26' ]
@@ -148,18 +154,30 @@ def test_generate_names_race_condition( associate_measurements_kwargs ):
     dec = -15.32714749020748
     measur = Measurements( ra=ra, dec=dec  )
 
-    def associator():
+    def associator( testsleep=None ):
         with PsycopgConnection() as conn:
-            Object.associate_measurements( [ measur ], year=2025, connection=conn, nocommit=True,
-                                           **associate_measurements_kwargs )
-            # Put a sleep here in order to trigger the race condition if
-            #   the table lock in associate_measurements is commented
-            #   out.  (I have verified that in fact the
+            # testsleep sleeps just before the commit, so that we can target the race condition
+            #   by calling two associates in a row.  Table locking should save us.
+            #   (I have verified that in fact the
             #     assert newnobj == orignobj + 1
-            #   below fails if the table lock is commented out;
-            #   there are two new objects in that case.)
-            time.sleep(1)
-            conn.commit()
+            #   below fails if the table lock is commented out; there are two new objects in that case.)
+            Object.associate_measurements( [ measur ], year=2025, connection=conn, testsleep=testsleep,
+                                           **associate_measurements_kwargs )
+
+    # ...first, let's just make sure the associator works (because it didn't for a while)
+    #    (and clean up when done)...
+    try:
+        with PGDB() as pgdb:
+            orignobj = pgdb.execute( "SELECT COUNT(*) FROM objects" )[0][0][0]
+        associator()
+        with PGDB() as pgdb:
+            nobj = pgdb.execute( "SELECT COUNT(*) FROM objects" )[0][0][0]
+            assert nobj == orignobj + 1
+    finally:
+        with PGDB() as pgdb:
+            pgdb.execute( sql.SQL( "DELETE FROM objects WHERE q3c_radial_query(ra,dec,{ra},{dec},1./3600.)" )
+                          .format( ra=ra, dec=dec ) )
+            pgdb.commit()
 
     try:
         # Count how many objects there are before we begin
@@ -171,7 +189,7 @@ def test_generate_names_race_condition( associate_measurements_kwargs ):
         # Have two different processes try to generate an object at the same time for
         #   a measurement at the same ra/dec.
 
-        p1 = Process( target=associator )
+        p1 = Process( target=associator, kwargs={'testsleep': 1} )
         p2 = Process( target=associator )
         p1.start()
         p2.start()
@@ -319,6 +337,202 @@ def test_associate_measurements( sim_lightcurve_complete_dses_module,
             assert len( meases.intersection( objsourceids ) ) == 0
 
 
+# used by test_get_measurements_for_object
+def _compare_dictoflists_to_listofdicts( dictoflists, listofdicts ):
+    assert isinstance( dictoflists, dict )
+    assert isinstance( listofdicts, list )
+
+    if ( len(listofdicts) ) == 0:
+        assert all( v == [] for v in dictoflists.values() )
+        return
+
+    assert set( dictoflists.keys() ) == set( listofdicts[0].keys() )
+    assert all( set( row.keys() ) == set( listofdicts[0].keys() ) for row in listofdicts )
+    assert all( isinstance( v, list ) for v in dictoflists.values() )
+    assert all( len(v) == len(listofdicts) for v in dictoflists.values() )
+
+    isfloat = [ c for c in dictoflists.keys() if isinstance( dictoflists[c][0], numbers.Real ) ]
+    islist = [ c for c in dictoflists.keys() if isinstance( dictoflists[c][0], list ) ]
+    isneither = [ c for c in dictoflists.keys() if c not in isfloat and c not in islist ]
+
+    for col in isfloat:
+        assert all( dictoflists[col][i] == pytest.approx(listofdicts[i][col], rel=1e-5)
+                    for i in range(len(listofdicts)) )
+
+    for col in islist:
+        # ...assuming all lists are lists of floats
+        assert all( all( d == pytest.approx(ls, rel=1e-5) for d, ls in zip( dictoflists[col][i], listofdicts[i][col] )
+                        ) for i in range(len(listofdicts)) )
+
+    for col in isneither:
+        assert all( dictoflists[col][i] == listofdicts[i][col] for i in range(len(listofdicts)) )
+
+
+# used by test_get_measurements_for_object
+def _check_objmeas_dict( row, ds ):
+    assert row['mjd'] == pytest.approx( ds.image.mjd, abs=0.0001 )
+    assert row['filter'] == ds.image.filter
+    assert row['zp'] == pytest.approx( ds.zp.zp, abs=0.0001 )
+
+    meas = [ m for m in ds.measurements
+             if row['x'] == pytest.approx( m.x, abs=0.01 )
+             and row['y'] == pytest.approx( m.y, abs=0.01 ) ]
+    assert len(meas) == 1
+    meas = meas[0]
+
+    for col in ( 'gfit_x', 'gfit_y', 'major_width', 'minor_width', 'position_angle', 'negfrac', 'negfluxfrac' ):
+        assert getattr( meas, col ) == pytest.approx( row[col], abs=0.01 )
+
+    for col in ( 'ra', 'dec' ):
+        assert getattr( meas, col ) == pytest.approx( row[col], abs=0.01/3600. )
+
+    for col in ( 'psf_fit_flags', 'nbadpix', 'is_bad' ):
+        assert getattr( meas, col ) == row[col]
+
+    assert row['flux_psf'] == pytest.approx( meas.flux_psf * 10**((31.4-ds.zp.zp)/2.5), rel=1e-5 )
+    assert row['flux_psf_err'] == pytest.approx( meas.flux_psf_err * 10**((31.4-ds.zp.zp)/2.5), rel=1e-5 )
+
+    if 'flux_psf_raw' in row:
+        assert meas.flux_psf == pytest.approx( row['flux_psf_raw'], rel=1e-5 )
+        assert meas.flux_psf_err == pytest.approx( row['flux_psf_raw_err'], rel=1e-5 )
+
+    if 'flux_aper_0' in row:
+        assert row['flux_aper_0'] == pytest.approx( meas.flux_apertures[0] *
+                                                    10**((31.4-ds.zp.zp-ds.zp.aper_cors[0])/2.5),
+                                                    rel=1e-5 )
+        assert row['flux_aper_0_err'] == pytest.approx( meas.flux_apertures_err[0] *
+                                                        10**((31.4-ds.zp.zp-ds.zp.aper_cors[0])/2.5),
+                                                        rel=1e-5 )
+        assert row['flux_aper_n'] == pytest.approx( meas.flux_apertures[-1] *
+                                                    10**((31.4-ds.zp.zp-ds.zp.aper_cors[-1])/2.5),
+                                                    rel=1e-5 )
+        assert row['flux_aper_n_err'] == pytest.approx( meas.flux_apertures_err[-1] *
+                                                        10**((31.4-ds.zp.zp-ds.zp.aper_cors[-1])/2.5),
+                                                        rel=1e-5 )
+
+    if 'flux_apertures_raw' in row:
+        assert all( r == pytest.approx( m, rel=1e-5 )
+                    for r, m in zip( row['flux_apertures_raw'], meas.flux_apertures ) )
+        assert all( r == pytest.approx( m, rel=1e-5 )
+                    for r, m in zip( row['flux_apertures_raw_err'], meas.flux_apertures_err ) )
+        assert all( r == pytest.approx(d, abs=0.001) for r, d in zip( row['aper_cor_radii'], ds.zp.aper_cor_radii ) )
+        assert all( c == pytest.approx(d, abs=0.001) for c, d in zip( row['aper_cors'], ds.zp.aper_cors ) )
+
+    if 'newid' in row:
+        assert all( row[col] == val
+                    for col, val in zip( ( 'newid', 'newzpid', 'refid', 'refzpid', 'subid', 'warpedrefid' ),
+                                         ( ds.image.id, ds.zp.id, ds.ref_image.id, ds.ref_zp.id, ds.sub_image.id,
+                                           ds.aligned_ref_image.id ) ) )
+
+    if 'measurements_id' in row:
+        assert row['measurements_id'] == meas.id
+
+    if 'rb' in row:
+        deepscore = [ d for d in ds.deepscores if d.index_in_sources == meas.index_in_sources ]
+        assert len(deepscore) == 1
+        deepscore = deepscore[0]
+        assert row['rb'] == pytest.approx( deepscore.score, abs=1e-5 )
+
+
+# This test doesn't really need the "user" fixture, but it's here
+#   so that I can run this this test with --trace to load up
+#   data and be able to futz around with the webap.
+def test_get_measurements_for_object( sim_lightcurve_complete_dses_module,
+                                      sim_lightcurve_persistent_sources,
+                                      sim_lightcurve_image_parameters,
+                                      user ):
+    _ref, _refds, newdsen, _pips = sim_lightcurve_complete_dses_module
+    measprovid = newdsen[0].measurement_set.provenance_id
+    deepprovid = newdsen[0].deepscore_set.provenance_id
+
+    # Get the object of the 3rd injected persistent source
+    objobj = Object.at_ra_dec( sim_lightcurve_persistent_sources[2]['ra'],
+                               sim_lightcurve_persistent_sources[2]['dec'],
+                               1.0 )[0]
+    assert objobj.ra == pytest.approx( sim_lightcurve_persistent_sources[2]['ra'], abs=1./3600. )
+    assert objobj.dec == pytest.approx( sim_lightcurve_persistent_sources[2]['dec'], abs=1./3600. )
+
+    # Get all measurements for the object; there should be 6, ordered by mjd:
+
+    expected_mjd = np.array(  [  60030.,   60032.,    60037.,    60040.,    60045.,    60055. ] )
+    expected_flux = np.array( [1812.000, 1771.457,  1945.257,  2401.779,  2766.181,  2965.043 ] )
+    expected_rb = np.array(   [ 0.584    , 0.564    , 0.530    , 0.604    , 0.590    , 0.602 ] )
+
+    # Gonna == floats here because I am foolish
+    expected_ds = [ [ newds for newds in newdsen if newds.image.mjd == mjd ][0] for mjd in expected_mjd ]
+
+    # Return objects, no deepprov
+
+    mess = Object.get_measurements_for_object( objobj.id, measprovid, return_format='data_objects' )
+    assert set( mess.keys() ) == { 'measurements', 'subim', 'image', 'zp', 'warpedrefim', 'refzp' }
+    assert all( len(v) == len( expected_mjd ) for v in mess.values() )
+    assert all( i.id == e.image.id for i, e in zip( mess['image'], expected_ds ) )
+    assert all( s.id == e.sub_image.id for s, e in zip( mess['subim'], expected_ds ) )
+    assert all( z.id == e.zp.id for z, e in zip( mess['zp'], expected_ds ) )
+    assert all( w.id == e.aligned_ref_image.id for w, e in zip( mess['warpedrefim'], expected_ds ) )
+    assert all( z.id == e.ref_zp.id for z, e in zip( mess['refzp'], expected_ds ) )
+    assert all( i.mjd == pytest.approx( e, abs=0.0001 ) for i, e in zip( mess['image'], expected_mjd ) )
+    assert all( m.flux_psf == pytest.approx( e, rel=1e-5 ) for m, e in zip( mess['measurements'], expected_flux ) )
+
+    # Return objects with deepprov
+
+    mess = Object.get_measurements_for_object( objobj.id, measprovid, deepprov=deepprovid,
+                                               return_format='data_objects' )
+    assert set( mess.keys() ) == { 'measurements', 'subim', 'image', 'zp', 'warpedrefim', 'refzp', 'deepscore' }
+    assert all( len(v) == len( expected_mjd ) for v in mess.values() )
+    assert all( i.id == e.image.id for i, e in zip( mess['image'], expected_ds ) )
+    assert all( s.id == e.sub_image.id for s, e in zip( mess['subim'], expected_ds ) )
+    assert all( z.id == e.zp.id for z, e in zip( mess['zp'], expected_ds ) )
+    assert all( w.id == e.aligned_ref_image.id for w, e in zip( mess['warpedrefim'], expected_ds ) )
+    assert all( z.id == e.ref_zp.id for z, e in zip( mess['refzp'], expected_ds ) )
+    assert all( i.mjd == pytest.approx( e, abs=0.0001 ) for i, e in zip( mess['image'], expected_mjd ) )
+    assert all( m.flux_psf == pytest.approx( e, rel=1e-5 ) for m, e in zip( mess['measurements'], expected_flux ) )
+    assert all( d.score == pytest.approx( e, abs=1e-3 ) for d, e in zip( mess['deepscore'], expected_rb ) )
+
+    for filts in ( 'r', ['r'], ['r', 'i'], [], None ):
+        mess = Object.get_measurements_for_object( objobj.id, measprovid, return_format='data_objects',
+                                                   filters=filts )
+        assert len( mess['image'] ) == len( expected_mjd )
+
+    for filts in ( 'i', ['i','z'] ):
+        mess = Object.get_measurements_for_object( objobj.id, measprovid, return_format='data_objects',
+                                                   filters=filts )
+        assert len( mess['image'] ) == 0
+
+    # listofdicts and dictoflists
+
+    argsandkeys = [
+        ( {}, set() ),
+        ( {'deepprov': deepprovid}, { 'rb' } ),
+        ( {'include_apertures': True}, { 'flux_aper_0', 'flux_aper_0_err', 'flux_aper_n', 'flux_aper_n_err' } ),
+        ( {'include_apertures': True, 'include_raw': True},
+          { 'flux_aper_0', 'flux_aper_0_err', 'flux_aper_n', 'flux_aper_n_err', 'flux_psf_raw', 'flux_psf_raw_err',
+            'flux_apertures_raw', 'flux_apertures_raw_err', 'aper_cor_radii', 'aper_cors' } ),
+        ( {'include_im_ids': True}, { 'newid', 'newzpid', 'refid', 'refzpid', 'subid', 'warpedrefid' } ),
+        ( {'include_meas_ids': True}, { 'measurements_id' } ),
+        ( {'include_im_ids': True, 'include_meas_ids': True},
+          { 'newid', 'newzpid', 'refid', 'refzpid', 'subid', 'warpedrefid', 'measurements_id' } ),
+    ]
+
+    for kwargs, keys in argsandkeys:
+        basekeys = { 'mjd', 'filter', 'zp', 'x', 'y', 'gfit_x', 'gfit_y', 'major_width', 'minor_width',
+                     'position_angle', 'psf_fit_flags', 'nbadpix', 'negfrac', 'negfluxfrac',
+                     'is_bad', 'ra', 'dec', 'flux_psf', 'flux_psf_err' }
+        allkeys = basekeys.union( keys )
+
+        listmess = Object.get_measurements_for_object( objobj.id, measprovid, **kwargs, return_format='listofdicts' )
+        assert len(listmess) == len(expected_ds)
+
+        for objarg in ( objobj, objobj.id, objobj.name ):
+            dictmess = Object.get_measurements_for_object( objarg, measprovid, **kwargs, return_format='dictoflists' )
+            _compare_dictoflists_to_listofdicts( dictmess, listmess )
+            assert set( dictmess.keys() ) == allkeys
+            for row, ds in zip( listmess, expected_ds ):
+                _check_objmeas_dict( row, ds )
+
+        # TODO test dataframe return
+
+
 # This also has a quick test of Object.at_ra_dec
 # Interestingly, the function we're testing will have been called
 #   in all the fixtures because it's used to generate alerts,
@@ -341,7 +555,7 @@ def test_get_measurements_et_al( sim_lightcurve_complete_dses_module,
     # Get all measurements for the object; there should be 6, ordered by mjd:
 
     expected_mjd = np.array(  [  60030.,   60032.,    60037.,    60040.,    60045.,    60055. ] )
-    expected_flux = np.array( [ 1811.8643, 1771.4181, 1945.0304, 2401.6987, 2766.272 , 2965.0803 ] )
+    expected_flux = np.array( [1812.000, 1771.457,  1945.257,  2401.779,  2766.181,  2965.043 ] )
     expected_rb = np.array(   [ 0.584    , 0.564    , 0.530    , 0.604    , 0.590    , 0.602 ] )
 
     mess = objobj.get_measurements_et_al( measprovid )
@@ -405,6 +619,242 @@ def test_get_measurements_et_al( sim_lightcurve_complete_dses_module,
     assert np.all( np.isclose( rbs, expected_rb[[3]], atol=0.001 ) )
 
     # TODO : test thresholds when those are implmeneted
+
+
+
+def test_find_objects( sim_lightcurve_persistent_sources,
+                       sim_lightcurve_complete_dses_module,
+                       user ):
+    # Start by just getting all of them.  (A bad idea in production,
+    #  totally reasonable in this test.)
+    allobjdata = Object.find_objects( provtag='sim_lightcurve' )
+    provs = Provenance.get_for_tag( 'sim_lightcurve' )
+    assert set( allobjdata.keys() ) == { 'params', 'objects' }
+
+    info = allobjdata['objects']
+    assert set( info.keys() ) == { 'object_id', 'name', 'ra', 'dec', 'gallat', 'n', 'minmag', 'maxsnr' }
+    objs = { i: Object.get_by_id( i ) for i in info['object_id'] }
+    assert all( objs[k].name == name for k, name in zip( info['object_id'], info['name'] ) )
+    assert all( objs[k].ra == pytest.approx(ra, abs=1e-5) for k, ra in zip( info['object_id'], info['ra'] ) )
+    assert all( objs[k].dec == pytest.approx(dec, abs=1e-5) for k, dec in zip( info['object_id'], info['dec'] ) )
+    # assert all( objs[k].gallat == pytest.approx(g, abs=1e-5) for k, g in zip( info['object_id'], info['gallat'] ) )
+    # This is broken right now; gallat is not getting saved to the database :(
+    assert all( g is None for g in info['gallat'] )
+
+    ltcvs = {}
+    for objid in info['object_id']:
+        ltcvs[objid] = Object.get_measurements_for_object( objid, provs['measuring'], provs['scoring'],
+                                                           return_format='dictoflists' )
+    assert all( len(ltcvs[i]['mjd']) == n for i, n in zip( info['object_id'], info['n'] ) )
+    ltcvdfs  = { k: pandas.DataFrame(v) for k, v in ltcvs.items() }
+    for v in ltcvdfs.values():
+        v['snr'] = v['flux_psf'] / v['flux_psf_err']
+    # To see contents: for k,v in ltcvdfs.items(): print(k); print( v[ ['mjd', 'snr', 'rb'] ] ); print("")
+    #
+    # Object breakdown:
+    #   3 with 6 detections 60030 through 60055
+    #   1 with 5 detections 60030 through 60045
+    #   1 with 4 detections 60037, 60040, 60045, 60055
+    #   1 with 2 detections 60040 and 60045
+    #   11 with 1 detection : 60030, 60055, 60040, 60040, 60030, 60037, 60032, 60032, 60032, 60040, 60055
+    #
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve' )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] ) if n >= 2 )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                    objdata['objects']['n'] ) )
+    totngt2 = len( expected )
+    tot = 0
+
+    # Test ra/dec cuts
+    ra = 123.45678
+    dec = -3.14159
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', minra=ra, mindec=dec )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra >= ra ) and ( objs[i].dec >= dec ) ) )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+    tot += len( expected )
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', maxra=ra, maxdec=dec )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra <= ra ) and ( objs[i].dec <= dec ) ) )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+    tot += len( expected )
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', maxra=ra, mindec=dec )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra <= ra ) and ( objs[i].dec >= dec ) ) )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+    tot += len( expected )
+
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', minra=ra, maxdec=dec )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra >= ra ) and ( objs[i].dec <= dec ) ) )
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+    tot += len( expected )
+    assert tot == totngt2
+
+    # As of the RNG on 2026-12-11, there was one object that matched here
+    ra0 = 123.461672
+    ra1 = 123.461673
+    objdata = Object.find_objects( min_n=2, provtag='sim_lightcurve', minra=ra0, maxra=ra1 )
+    expected = set( i for i, n in zip( info['object_id'], info['n'] )
+                    if ( ( n >= 2 ) and ( objs[i].ra >= ra0 ) and ( objs[i].ra <= ra1 ) ) )
+    assert len(expected) == 1
+    assert set( objdata['objects']['object_id'] ) == expected
+    assert all( len(ltcvs[i]['mjd'] ) == n for i, n in zip( objdata['objects']['object_id'],
+                                                            objdata['objects']['n'] ) )
+
+    # Test minsn
+    objdata = Object.find_objects( min_n=2, minsn=10, provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( (df.snr >= 10. ).sum() >= 2 ) )
+    assert len(expected) < totngt2
+    assert len(expected) == 4
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Test minrb
+    n = 2
+    rbcut = 0.73
+    sncut = 50.
+
+    objdata = Object.find_objects( min_n=n, minrb=rbcut, provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( ( df.rb >= rbcut ).sum() >= n ) )
+    assert len(expected) == 3
+    assert set( objdata['objects']['object_id'] ) == expected
+
+
+    objdata = Object.find_objects( min_n=1, minrb=rbcut, provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( ( df.rb >= rbcut ).sum() >= 1 ) )
+    assert len(expected) == 6
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Test minsn and minrb together
+    objdata = Object.find_objects( min_n=n, minrb=rbcut, minsn=sncut, provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( ( (df.rb >= rbcut) & (df.snr >= sncut) ).sum() >= n ) )
+    assert len(expected) == 2
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    objdata = Object.find_objects( min_n=1, minrb=rbcut, minsn=sncut, provtag='sim_lightcurve' )
+    expected = set( k for k, df in ltcvdfs.items() if ( ( (df.rb >= rbcut) & (df.snr >= sncut) ).sum() >= 1 ) )
+    assert len(expected) == 5
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we ask for at least 2 detections between 60025 and 60042, we should just get the first 5
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60042, include_min_n=2 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( (df.mjd >= 60025) & (df.mjd <= 60042) ).sum() >= 2 )
+    assert len(expected) == 5
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we want the sn to be at least 10, that will thow out one of the five
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60042,
+                                   include_minsn=10., include_min_n=2 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( (df.mjd >= 60025) & (df.mjd <= 60042) & (df.snr >= 10.) ).sum() >= 2 )
+    assert len(expected) == 4
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we exclude anything with a detection with mjd > 60050 that leaves us with just one
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60042,
+                                   include_min_n=2, exclude_mjd1=60050, exclude_max_n=0 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd >= 60025) & (df.mjd <= 60042) ).sum() >= 2 )
+                         and ( (df.mjd >= 60050).sum() < 1 ) ) )
+    assert len(expected) == 1
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Unless we only count excludes with snr>10; then we have 3 left
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60042,
+                                   include_min_n=2, exclude_mjd1=60050, exclude_max_n=0, exclude_minsn=10. )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd >= 60025) & (df.mjd <= 60042) ).sum() >= 2 )
+                         and ( ( (df.mjd >= 60050) & (df.snr >= 10.) ).sum() < 1 ) ) )
+    assert len(expected) == 3
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Just as a further test, bump the include top to 60047.  That will have the previous 3, but will
+    #   also pull in the one with just two detections at 60040 and 60045.
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60047, include_min_n=2,
+                                   exclude_mjd1=60050, exclude_max_n=0, exclude_minsn=10 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd >= 60025) & (df.mjd <= 60047) ).sum() >= 2 )
+                         and ( ( (df.mjd >= 60050) & (df.snr >= 10.) ).sum() < 1 ) ) )
+    assert len(expected) == 4
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Add a total min_n=3 to this, back down to 3 results
+    objdata = Object.find_objects( provtag='sim_lightcurve', include_mjd0=60025, include_mjd1=60047, include_min_n=2,
+                                   exclude_mjd1=60050, exclude_max_n=0, exclude_minsn=10, min_n=3 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd >= 60025) & (df.mjd <= 60047) ).sum() >= 2 )
+                         and ( ( (df.mjd >= 60050) & (df.snr >= 10.) ).sum() < 1 )
+                         and ( len(df) >= 3 ) ) )
+    assert len(expected) == 3
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # Test just excluding.  If we exclude everything with a detection > 60050, that throws out 6 of the 17
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd1=60050, exclude_max_n=0 )
+    expected = set( k for k, df in ltcvdfs.items() if ( (df.mjd > 60050).sum() <= 0 ) )
+    assert len(expected) == 11
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we exclude everything with a detection before 60039, we're left with the 2-detection object
+    #    and five of the single-detection objects
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_max_n=0 )
+    expected = set( k for k, df in ltcvdfs.items() if ( (df.mjd < 60039).sum() <= 0 ) )
+    assert len(expected) == 6
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we also make the exclude dependent on S/N > 20, it brings back one of the six-detection objects
+    #   and four of the one-detection objects
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_max_n=0, exclude_minsn=20. )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( (df.mjd < 60039) & (df.snr>=20.) ).sum() <= 0 ) )
+    assert len(expected) == 11
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we exclude anything with s/n>20. outside (60039, 60046), we
+    # keep one of the 6-detection objects, the 4-deteciton object, the 2-detection object,
+    # and 6 of the 1-detection object (2 of which have a detection that's too low sn).
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_mjd1=60046,
+                                   exclude_max_n=0, exclude_minsn=20. )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd < 60039) | ( df.mjd > 60046 ) ) & (df.snr>=20.) ).sum() <= 0 ) )
+    assert len(expected) == 9
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If we add a minimum of two detections, that will keep just the 6-, 4-, and 2-detection objects
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_mjd1=60046,
+                                   exclude_max_n=0, exclude_minsn=20., min_n=2 )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( ( (df.mjd < 60039) | (df.mjd > 60046) ) & (df.snr>=20.) ).sum() <= 0 )
+                         and len(df) >= 2 ) )
+
+    assert len(expected) == 3
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # If instead we throw out things with more than two s/n>20 detections outside [60039,60046],
+    #   We throw out two of the 6-detection objects and the 5-detection object
+    objdata = Object.find_objects( provtag='sim_lightcurve', exclude_mjd0=60039, exclude_mjd1=60046,
+                                   exclude_max_n=2, exclude_minsn=20. )
+    expected = set( k for k, df in ltcvdfs.items()
+                    if ( ( ( (df.mjd < 60039) | ( df.mjd > 60046 ) ) & (df.snr>=20.) ).sum() <= 2 ) )
+    assert len(expected) == 14
+    assert set( objdata['objects']['object_id'] ) == expected
+
+    # TODO : test include_minrb, exclude_minrb
+
+    # TODO : expand fixture to have more than one filter so we can test min. distinct filters
 
 
 def test_object_legacy_survey_match( test_config ):

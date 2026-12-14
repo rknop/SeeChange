@@ -1,12 +1,6 @@
 preloads:
   - ../pipeline_config.yaml
 
-db:
-  host: postgres
-  echoqueries: true
-  alwaysexplain: false
-  alwaysanalyze: false
-
 conductor:
   conductor_url: https://webap:8081/
   username: admin

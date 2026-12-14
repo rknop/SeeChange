@@ -117,8 +117,8 @@ webap:
 #      back to the NOIRLab server if fallback_datalab is True.
 
 catalog_gaiadr3:
-  use_server: True
-  fallback_datalab: False
+  use_server: False
+  fallback_datalab: True
   server_url: https://ls4-gaia-dr3.lbl.gov
   server_timeout_sec: 5.
   coord_round: 0.005
@@ -659,8 +659,14 @@ referencing:
     ignore_config_use_config_from_refset: false
     refset_must_already_exist: false
     description: "The Best References"   # Description of the reference set
+    fiducial_start_delta_days: null  # omg complicated
+    fiducial_start_delta_days: null  # omg complicated
     start_time: null  # only grab images after this time
     end_time: null  # only grab images before this time
+    validity_start: null   # reference will be good starting this day
+    validity_end: null     # reference will be good ending this day
+    delta_days_validity_start: null   # refrence will be good starting this many days before the earliest summed img
+    delta_days_validity_end: null     # refrence will be good starting this many days after the latest summed img
     instrument: null  # only grab images from this instrument (if list, will make cross-instrument references)
     # filter: null  # only grab images with this filter
     project: null  # only grab images with this project

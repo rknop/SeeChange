@@ -1,4 +1,5 @@
 import io
+import time
 import uuid
 import numbers
 import requests
@@ -6,6 +7,7 @@ import functools
 import textwrap
 
 import numpy as np
+import pandas
 
 import psycopg
 from psycopg import sql
@@ -17,6 +19,7 @@ from astropy.coordinates import SkyCoord
 import astropy.units
 
 from models.base import Base, PGDB, SeeChangeBase, PsycopgConnection, UUIDMixin, HasProvenance, SpatiallyIndexed
+from models.provenance import Provenance
 from models.image import Image
 from models.zero_point import ZeroPoint
 from models.measurements import Measurements, MeasurementSet
@@ -24,7 +27,7 @@ from models.deepscore import DeepScore, DeepScoreSet
 from pipeline.catalog_tools import download_gaia_dr3
 from util.config import Config
 from util.logger import SCLogger
-from util.util import parse_dateobs, retry_with_sleep
+from util.util import parse_dateobs, retry_with_sleep, asUUID, listify
 
 object_name_max_used = sa.Table(
     'object_name_max_used',
@@ -98,9 +101,298 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
         return downstreams
 
 
+    def get_measurements( self, *args, **kwargs ):
+        return self.get_measurements_for_object( self.id, *args, **kwargs )
+
+
+    @classmethod
+    def get_measurements_for_object( cls, obj, measprov, deepprov=None, filters=None,
+                                     include_apertures=False, include_raw=False,
+                                     include_im_ids=False, include_meas_ids=False,
+                                     return_format="listofdicts", pgdb=None ):
+        """Return all measurements in a given provenance for a given object.
+
+        Parameters
+        ----------
+          obj : Object, uuid, or str
+            An Object object, the id of an object, or the name of an object
+
+          measprov : Provenance or str
+            The Measurements provenance (or id).
+
+          deepprov : Provenance or str or None
+            If not None, the DeepScore provenance (or id).  If this is
+            not None, then there will an additional column "rb" that has
+            the DeepScore.score field, unless return_format is
+            "data_objects", in which case there's an additional element
+            in each list that is a DeepScore object.
+
+          filters : str or list of str, default None
+            If not None or an empty list, only include data from these
+            filters.  By default, all measurements for this object will
+            be returned.
+
+          include_apertures : bool, default False
+            Normally, just returns psf photometry.  If True, also return
+            aperture photometry; see Returns below.  Ignored if
+            return_format is "data_objects".
+
+          include_raw : bool, default False
+            Normally, just returns photometry in units of nJy (so all
+            zeropoints will have been applied).  If this is True, then
+            there are additional columns with the raw photometry in
+            counts.  Ignored if return_format is "data_objects".
+
+          include_im_ids : bool, default False
+            If True, there will be six additional columns newid,
+            newzpid, refid, refzpid, subid, warpedrefid that have the
+            ids of the image, warped reference, and difference image.
+            (Fluxes are all on the difference image.)  Ignored if
+            return_format is "data_objects"
+
+          include_meas_ids : bool, default False
+            If True, there will be an additional column measurements_id
+            giving the UUIDs of the Measurements objects that go with
+            the lightcurve points.
+
+          return_format : str, default listofdicts
+            One of listofdicts, dictoflists, dataframe, or data_objects.
+            See Returns below.
+
+          pgdb : PGDB, psycopg.Connection, or psycopg.Cursor, default None
+            Database connection.  If not given, a new connection will be
+            opened and closed.
+
+        Returns
+        -------
+          If return_format is "data_objects", then a dictionary.  Each
+          value in the dictionary is a list, all with the same length.
+             measurements : list of Measurements [the measurements]
+             subim        : list of Image [the subtraction image]
+             image        : list of Image [the science image]
+             zp           : list of ZeroPoint [the zp of the science image, for use with Measurements]
+             warpedrefim  : list of Image or None [the warped ref image, if available]
+             refzp        : list of ZeroPoint [the zp of the reference image]
+             [ deepscore  : list of DeepScore [the deepscore, included if deepprov is not None] ]
+
+          Otherwise:
+
+            If return_format is listofdicts, then a list.  Each element
+            of the list is a dictionary with keys as described below in
+            "columns".
+
+            If return_format is dictoflists, then a dictionary.  Each
+            key is one of the columns described below, and each value is
+            a list.  All lists will have the same length (the number of
+            points in the lightcurve).
+
+            If return_format is dataframe, then a pandas dataframe.  The
+            columns will be as described below.
+
+            Columns
+            -------
+              mjd : float, mjd of science image
+              filter : str, filter of science image
+              flux_psf : flux from psf photometry in nJy (zeropoint 31.4)
+              flux_psf_err : uncertainty on flux_psf
+              x : float, position on difference image where source was found [ CHECK THIS ]
+              y : float, position on difference image where source was found [ CHECK THIS ]
+              ra : float [ HOW DETERMINED? ]
+              dec : float [ HOW DETERMINED? ]
+              gfit_x : float, position of Gaussian fit over source on difference image
+              gfit_y : float, position of Gaussian fit over source on difference image
+              major_width : float
+              minor_width : float
+              position_angle : float
+              psf_fit_flags : TODO
+              nbadpix : int
+              negfrac: float
+              negfluxfrac: TODO
+              is_bad : bool, if True then didn't pass the "bad" level of analytic cuts
+              zp : float, zp of science and sub image
+
+            additional if deepprov is not None:
+              rb : float between 0 and 1 deepscore (0=bad, 1=good, nominally)
+
+            additional if include_apertures is True:
+              flux_aper_0 : float, aperture-corrected flux in the first aperture radius in (something).aper_cor_radii
+              flux_aper_0_err : float, uncertainty on flux_aper_0
+              flux_aper_n : float, aperture-corrected flux in the last aperture radius in (something).aper_cor_radii
+              flux_aper_n_err : float, uncertainty on flux_aper_n
+
+            additional if include_raw is True:
+              flux_psf_raw : float, flux_psf in ADU on the difference image (goes with zp)
+              flux_psf_raw_err : float, uncertainty in flux_psf_raw
+
+            additional if include_raw and include_apertures are both True:
+              aper_cor_radii : list of float, aperture radii in pixels
+              aper_cors : list of aperture corrections (in... I think... magnitudes)
+              flux_apertures_raw : list of float, non-aperture-corrected aperture fluxes in ADU
+              flux_apertures_raw_err : list of float, uncertainties on flux_apertures_raw
+
+            additional if include_meas_ids is True:
+              measurements_id : UUID, id of the Measurements
+
+            additional if include_im_ids:
+              newid : UUID, id of the science image
+              newzpid : UUID, id of the zero point entry for newid
+              refid : UUID, id of the unwarped ref image
+              refzpid : UUID, id of the zero point for refid
+              subid : UUID, id of the difference image
+              warpedrefid : UUID or None, id of the warped ref image if available
+
+        """
+
+        if return_format not in ( "dictoflists", "listofdicts", "dataframe", "data_objects" ):
+            raise ValueError( f"Unknown return_format {return_format}; must be one of dictoflists, "
+                              f"listofdicts, dataframe, or data_objects" )
+
+        with PGDB( pgdb, dictcursor=False ) as pgdb:
+            measprov = Provenance.get( measprov, must_exist=True, pgdb=pgdb )
+            deepprov = None if deepprov is None else Provenance.get( deepprov, must_exist=True, pgdb=pgdb )
+
+            if not isinstance( obj, cls ):
+                try:
+                    obj = asUUID( obj )
+                except Exception:
+                    objobj = cls.get_by_field_value( 'name', obj, pgdb=pgdb )
+                    objobj = None if len(objobj) == 0 else objobj[0]
+                else:
+                    objobj = cls.get_by_id( obj, pgdb=pgdb )
+                if objobj is None:
+                    raise RuntimeError( f"Failed to find object {obj}" )
+                obj = objobj
+
+            where = sql.SQL( "WHERE m.object_id={objid} AND ms.provenance_id={measprov}"
+                            ).format( objid=obj.id, measprov=measprov.id )
+            if deepprov is not None:
+                where += sql.SQL( "\n  AND ds.provenance_id={deepprov}" ).format( deepprov=deepprov.id )
+            if filters is not None:
+                filters = listify( filters )
+                if len(filters) == 1:
+                    where += sql.SQL( "\n  AND ni.filter={filt}" ).format( filt=filters[0] )
+                elif len(filters) > 1:
+                    where += sql.SQL( "\n  AND ni.filter=ANY(ARRAY[{filters}])"
+                                     ).format( filters=sql.SQL(",").join(filters) )
+
+
+            if return_format == 'data_objects':
+                fields = sql.SQL( "to_jsonb(si) AS subim,\n"
+                                  "       to_jsonb(ni) AS im,\n"
+                                  "       to_jsonb(m) AS meas,\n"
+                                  "       to_jsonb(nz) AS zp,\n"
+                                  "       to_jsonb(rz) AS refzp,\n"
+                                  "       CASE WHEN wri._id IS NULL THEN NULL ELSE to_jsonb(wri) END AS warprefim"
+                                 )
+                if deepprov is not None:
+                    fields += sql.SQL( ",\n       to_jsonb(d) AS deepscore" )
+            else:
+                fields = sql.SQL( "ni.mjd, ni.filter, nz.zp, m.x, m.y" )
+                fields += sql.SQL( ",\n" ) + sql.SQL( textwrap.indent( textwrap.dedent(
+                    """\
+                    m.gfit_x, m.gfit_y, m.major_width, m.minor_width,
+                    m.position_angle, m.psf_fit_flags, m.nbadpix, m.negfrac, m.negfluxfrac,
+                    m.is_bad, m.ra, m.dec,
+                    m.flux_psf * 10^((31.4-nz.zp)/2.5) AS flux_psf,
+                    m.flux_psf_err * 10^((31.4-nz.zp)/2.5) AS flux_psf_err"""
+                ), '       ' ) )
+                if include_raw:
+                    fields += sql.SQL(",\n       m.flux_psf AS flux_psf_raw, m.flux_psf_err AS flux_psf_raw_err" )
+                if include_apertures:
+                    fields += sql.SQL( ",\n" ) + sql.SQL( textwrap.indent( textwrap.dedent(
+                        """\
+                        m.flux_apertures[1] * 10^((31.4-nz.zp-nz.aper_cors[1])/2.5) AS flux_aper_0,
+                        m.flux_apertures_err[1] * 10^((31.4-nz.zp-nz.aper_cors[1])/2.5) AS flux_aper_0_err,
+                        m.flux_apertures[array_upper(m.flux_apertures,1)] *
+                          10^((31.4-nz.zp-nz.aper_cors[array_upper(nz.aper_cors,1)])/2.5) AS flux_aper_n,
+                        m.flux_apertures_err[array_upper(m.flux_apertures_err,1)] *
+                          10^((31.4-nz.zp-nz.aper_cors[array_upper(nz.aper_cors,1)])/2.5) AS flux_aper_n_err"""
+                    ), '       ' ) )
+                    if include_raw:
+                        fields += sql.SQL( ",\n       nz.aper_cor_radii, nz.aper_cors,\n"
+                                           "       m.flux_apertures AS flux_apertures_raw, "
+                                           "m.flux_apertures_err AS flux_apertures_raw_err" )
+
+                if include_im_ids:
+                    fields += sql.SQL( ",\n       ni._id AS newid, nz._id AS newzpid, ri._id AS refid, "
+                                       "rz._id AS refzpid, si._id AS subid, wri._id AS warpedrefid" )
+
+                if include_meas_ids:
+                    fields += sql.SQL( ",\n       m._id AS measurements_id" )
+
+
+                if deepprov is not None:
+                    fields += sql.SQL( ",\n       d.score AS rb" )
+
+            q = sql.SQL( textwrap.dedent(
+                """\
+                SELECT {fields}
+                FROM measurements m
+                INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id
+                INNER JOIN cutouts c ON ms.cutouts_id=c._id
+                INNER JOIN source_lists dets ON c.sources_id=dets._id
+                INNER JOIN images si ON dets.image_id=si._id
+                INNER JOIN image_subtraction_components isc ON isc.image_id=si._id
+                INNER JOIN zero_points nz ON isc.new_zp_id=nz._id
+                INNER JOIN world_coordinates nw ON nz.wcs_id=nw._id
+                INNER JOIN source_lists ns ON nw.sources_id=ns._id
+                INNER JOIN images ni ON ns.image_id=ni._id
+                INNER JOIN refs r ON isc.ref_id=r._id
+                INNER JOIN zero_points rz ON r.zp_id=rz._id
+                INNER JOIN world_coordinates rw ON rz.wcs_id=rw._id
+                INNER JOIN source_lists rs ON rw.sources_id=rs._id
+                INNER JOIN images ri ON rs.image_id=ri._id
+                """ ) ).format( fields=fields )
+            if deepprov is not None:
+                q += sql.SQL( textwrap.dedent(
+                    """\
+                    INNER JOIN deepscore_sets ds ON ds.measurementset_id=ms._id
+                    INNER JOIN deepscores d ON d.deepscoreset_id=ds._id
+                                           AND d.index_in_sources=m.index_in_sources
+                    """ ) )
+            q += sql.SQL( textwrap.dedent(
+                """\
+                LEFT JOIN source_lists wrs ON isc.warped_ref_sources_id=wrs._id
+                LEFT JOIN images wri ON wrs.image_id=wri._id
+                {where}
+                ORDER BY ni.mjd, ni.filter
+                """
+            ) ).format( where=where )
+
+            rows, cols = pgdb.execute( q )
+            coldex = { c: i for i, c in enumerate(cols) }
+
+            if return_format == 'data_objects':
+                rval = {
+                    'measurements': [ Measurements.create( **(row[coldex['meas']]) ) for row in rows ],
+                    'subim': [ Image.create( **(row[coldex['subim']]) ) for row in rows ],
+                    'image': [ Image.create( **(row[coldex['im']]) ) for row in rows ],
+                    'zp': [ ZeroPoint.create( **(row[coldex['zp']]) ) for row in rows ],
+                    'warpedrefim': [ None if row[coldex['warprefim']] is None
+                                     else Image.create( **(row[coldex['warprefim']]) )
+                                     for row in rows ],
+                    'refzp': [ ZeroPoint.create( **(row[coldex['refzp']]) ) for row in rows ],
+                }
+                if deepprov is not None:
+                    rval['deepscore'] = [ DeepScore.create( **(row[coldex['deepscore']]) ) for row in rows ]
+
+            elif return_format == 'dictoflists':
+                rval = { c: [ r[i] for r in rows ] for i, c in enumerate(cols) }
+
+            elif return_format == 'listofdicts':
+                rval = [ { c: r[i] for i, c in enumerate(cols) } for r in rows ]
+
+            else:
+                rval = pandas.DataFrame( rows, columns=cols )
+
+            return rval
+
+
     def get_measurements_et_al( self, measurement_prov_id, deepscore_prov_id=None, omit_measurements=[],
                                 mjd_min=None, mjd_max=None, min_deepscore=None, pgdb=None, session=None ):
-        """Return lists of sundry objects for this Object.
+        """Return lists of sundry things for this Object.
+
+        DEPRECATED : use get_measurements_for_object
 
         Parameters
         ----------
@@ -351,7 +643,7 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
     def associate_measurements( cls, measurements, radius=None, year=None, month=None, day=None, no_new=False,
                                 no_associate_legacy_survey=False, liumatch_radius=None, liumatch_server=None,
                                 no_associate_gaia=False, gaiamatch_radius=None, gaiacat=None,
-                                is_testing=False, connection=None, nocommit=False ):
+                                is_testing=False, connection=None, testsleep=None ):
         """Associate an object with each member of a list of measurements.
 
         Will create new objects (saving them to the database), and will
@@ -437,11 +729,8 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
             Database connection.  Will create and close one if this is
             None.  Warning : will commit and/or rollback.
 
-          nocommit : bool, default False
-            Do not commit to the database at the end of doing all the
-            things.  You really want to leave this at False; it's here
-            for test_generate_names_race_condition in
-            tests/models/test_objects.py
+          testsleep : float, default None
+            Do not used, used in our tests.
 
         """
 
@@ -461,45 +750,48 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
         with PsycopgConnection( connection ) as conn:
             neednew = []
             cursor = conn.cursor()
-            try:
-                # We have to lock the object table for this entire process.
-                #   Otherwise, there is a race condition where two processes
-                #   with a source at the same RA/Dec (within uncertainty)
-                #   generate object names at the same time, and we end up
-                #   with two different objects that should only have been
-                #   one.
-                # This does mean we have to make sure *not* to commit the
-                #   database inside any functions called from this function.
-                #   (In practice, that is Object.generate_names.)
-                if not no_new:
-                    if not nocommit:
-                        # Rollback the connection before getting the lock to free up any
-                        #   shared locks the connection may incidentally have, to reduce
-                        #   the chances of two processes deadlock when we try to lock
-                        #   the object table.
-                        conn.rollback()
-                    cursor.execute( "LOCK TABLE objects" )
-                for m in measurements:
-                    cursor.execute( ( "SELECT _id  FROM objects WHERE "
-                                      "  q3c_radial_query( ra, dec, %(ra)s, %(dec)s, %(radius)s ) "
-                                      "  AND is_test=%(test)s" ),
-                                    { 'ra': m.ra, 'dec': m.dec, 'radius': radius/3600., 'test': is_testing } )
-                    rows = cursor.fetchall()
-                    if len(rows) > 0:
-                        m.object_id = rows[0][0]
-                    else:
-                        neednew.append( m )
+            for m in measurements:
+                cursor.execute( ( "SELECT _id  FROM objects WHERE "
+                                  "  q3c_radial_query( ra, dec, %(ra)s, %(dec)s, %(radius)s ) "
+                                  "  AND is_test=%(test)s" ),
+                                { 'ra': m.ra, 'dec': m.dec, 'radius': radius/3600., 'test': is_testing } )
+                rows = cursor.fetchall()
+                if len(rows) > 0:
+                    m.object_id = rows[0][0]
+                else:
+                    neednew.append( m )
 
-                if ( not no_new ) and ( len(neednew) > 0 ):
-                    names = cls.generate_names( number=len(neednew), year=year, month=month, day=day,
-                                                ra=m.ra, dec=m.dec, verifyunique=True, connection=conn )
-                    for name, m in zip( names, neednew ):
-                        objid = uuid.uuid4()
-                        cursor.execute( ( "INSERT INTO objects(_id,ra,dec,name,is_test,is_bad) "
-                                          "VALUES(%(id)s, %(ra)s, %(dec)s, %(name)s, %(testing)s, FALSE)" ),
-                                        { 'id': objid, 'name': name, 'ra': m.ra, 'dec': m.dec, 'testing': is_testing } )
-                        m.object_id = objid
-                        if not nocommit:
+            # Free shared locks to reduce probability of database deadlock
+            conn.rollback()
+
+            if ( not no_new ) and ( len(neednew) > 0 ):
+                # Names will get wasted if there are race conditions.  ¯\_(ツ)_/¯
+                names = cls.generate_names( number=len(neednew), year=year, month=month, day=day,
+                                            ra=m.ra, dec=m.dec, verifyunique=True, connection=conn,
+                                            nocommit=False )
+                for name, m in zip( names, neednew ):
+                    # To avoid the race condition of multiple processes finding the same object
+                    #   at the same time, lock the Object table (briefly!) and search again
+                    try:
+                        cursor.execute( "LOCK TABLE objects" )
+                        cursor.execute( ( "SELECT _id FROM objects WHERE "
+                                          "  q3c_radial_query( ra, dec, %(ra)s, %(dec)s, %(radius)s ) "
+                                          "  AND is_test=%(test)s" ),
+                                        { 'ra': m.ra, 'dec': m.dec, 'radius': radius/3600., 'test': is_testing } )
+                        rows = cursor.fetchall()
+                        if len(rows) > 0:
+                            conn.rollback()
+                            m.object_id = rows[0][0]
+                        else:
+                            objid = uuid.uuid4()
+                            cursor.execute( ( "INSERT INTO objects(_id,ra,dec,name,is_test,is_bad) "
+                                              "VALUES(%(id)s, %(ra)s, %(dec)s, %(name)s, %(testing)s, FALSE)" ),
+                                            { 'id': objid, 'name': name, 'ra': m.ra, 'dec': m.dec,
+                                              'testing': is_testing } )
+                            m.object_id = objid
+                            if testsleep is not None:
+                                time.sleep( testsleep )
+
                             # Make sure the object is committed even if one
                             #  of the get_object_matches does a database
                             #  rollback.
@@ -520,10 +812,10 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
                                 ObjectGaiaMatch.get_object_matches( objid, radius=gaiamatch_radius,
                                                                     gaiacat=gaiacat, con=conn )
                                 SCLogger.debug( "...done with gaia matching." )
-            finally:
-                # Make sure database locks are released
-                if not nocommit:
-                    conn.rollback()
+
+                    finally:
+                        # Make sure database locks are released
+                        conn.rollback()
 
 
     @classmethod
@@ -660,6 +952,9 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
                 if not nocommit:
                     conn.commit()
 
+                # Make sure locks get freed
+                conn.rollback()
+
         # Make a rng if we need it for random letters
         rng = None
         alphabet = "abcdefghijklmnopqrstuvwxyz"
@@ -671,42 +966,15 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
         for i in range( number ):
             if firstnum is not None:
                 num = firstnum + i
-                # Convert the number to a sequence of letters.  This is not
-                # exactly base 26, mapping 0=a to 25=z in each place,
-                # beacuse leading a's are *not* leading zeros.  aa is not
-                # 00, which is what a straight base26 number using symbols a
-                # through z would give.  aa is the first thing after z, so
-                # aa is 26.
-                # The first 26 work:
-                #     a = 0*26⁰
-                #     z = 25*26⁰
-                # but then:
-                #    aa = 1*26¹ + 0*26⁰
-                # not 0*26¹ + 0*26⁰.  It gets worse:
-                #    za = 26*26¹ + 0*26⁰ = 1*26² + 0*26¹ + 0*26⁰
-                # and
-                #    zz = 26*26¹ + 25*26⁰ = 1*26² + 0*26¹ + 25*26⁰
-                # The sadness only continues:
-                #   aaa = 1*26² + 1*26¹ + 0*26⁰
-                #   azz = 1*26² + 26*26² + 25*26⁰ = 2*26² + 0*26¹ + 25*26⁰
-                #   baa = 2*26² + 1*26¹ + 0*26⁰
-                # ... so it's not really a base 26 number.
-                #
-                # To deal with this, we're not going to use all the
-                # available namespace.  Who cares, right?  If somebody
-                # cares, they can deal with it.  We're just never going to
-                # have a leading a.  So, afer z comes ba.  There is no aa
-                # through az.  Except for the very first a, there will never
-                # be a leading a.
 
+                # Generate the letters such that 0=a, 1=b, ..., 25=z, 26=aa, 27=ab, ..., 51=az, 53=ba, ...
+                #   701=zz, 702=aaa, 702=aab, ...
+                letnum = num + 1   # +1 so we can start counting at 0
                 letters = ""
-                letnum = num
                 while letnum > 0:
-                    dig26it = letnum % 26
-                    thislet = alphabet[ dig26it ]
-                    letters = thislet + letters
+                    letnum -= 1
+                    letters = chr( ord('a') + letnum % 26 ) + letters
                     letnum //= 26
-                letters = letters if len(letters) > 0 else 'a'
 
             name = formatstr
             repl = "_percent_"
@@ -752,7 +1020,601 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
                     raise ValueError( f"{len(rows)} of {len(names)} newly generated names already exist in the "
                                       f"database: {[r[0] for r in rows]}" )
 
+                # Make sure to release any shared locks
+                conn.rollback()
+
         return names
+
+
+    @classmethod
+    def find_objects( cls, pgdb=None, **inparams ):
+        """Find objects based on various criteria.
+
+        The necronomicon of constructed SQL.
+
+        Does NOT return Object objects, bug a dictionary of stuff; see
+        below.
+
+        Parameters
+        ----------
+          provtag: str or Provenance (required)
+            The provenance tag for measurements (process 'measuring')
+            and (if needed) deepscores (process 'scoring').
+
+          minra: float (optional)
+            If given, only find objects with this ra (in degrees) or
+            higher.  NOTE: if both minra and maxra are given, and
+            minra>maxra, then it's assumed to be a range around 0°.
+
+          maxra: float (optional)
+            If given, only find objects with this ra (in degrees) or
+            lower.
+
+          mindec: float (optional)
+            If given, only find objects with this dec (in degrees) or
+            higher.
+
+          maxdec: float (optional)
+            If given, only find objects with this dec (in degrees) or
+            lower.
+
+          minsn: float (optional)
+            Used with min_n; only count objects with S/N at least this
+            value.
+
+          minrb: float (optional)
+            Used with min_n; only count objects with real/bogus at least
+            this value.  (Will also incidentally exclude detections for
+            which scoring has not been run.
+
+          min_n: int (optional)
+            Only return objects with at least this many detections
+
+          min_nbands: int (optional)
+            Only include objects with detections in at least this many
+            filters.  (NOT TESTED.)
+
+          include_mjd0, include_mjd1: float (optional)
+            If either of these are given, you must also include
+            include_min_n.  These define an MJD range in which there
+            must be at least include_min_n detections.  If you leave out
+            either end, that end is open.  (So, setting
+            include_mjd0=60000. and omitting include_mjd1 means count
+            detections after mjd 60000.)
+
+          include_min_n: int (optional)
+            Ignored if neither include_mjd0 nor include_mjd1 are given.
+            There must be at least this many detections in the time
+            range [include_mjd0, include_mjd1].
+
+          include_minsn: float (optional)
+            Only count detections with S/N >= include_minsn when
+            comparing to include_min_n.
+
+          include_minrb: float (optional)
+            Only count detections with r/b >= include_minrb when
+            comparing to include_min_n.  (Will also not count objects
+            for which scoring is not run.)
+
+          exclude_mjd0, exclude_mjd1: float (optional)
+            This defines a range outside of which there must be no more
+            than exclude_max_n detections.  If one end is not given,
+            that side isn't used.  So, for example, setting
+            exclude_mjd0=59990. and omitting exclude_mjd1, this will
+            throw out all objects with exclude_max_n or more detections
+            before mjd 59990.
+
+          exclude_max_n: int (optional)
+            Ignored if netiher exclude_mjd0 nor exclude_mjd1 are given.
+            There may be no more than exclude_max_n detections outside
+            [exclude_mjd0, exclude_mjd1].
+
+          exclude_minsn: float (optional)
+            When comparing to exclude_max_n, only count detections with
+            at least this S/N.
+
+          exclude_minrb: float (optional)
+            When comparing to exclude_max_n, only count detections with
+            at least this r/b.  (Will also not count detections for
+            which scoring was not run.)
+
+          orderby: str or list, default "maxn"
+            Sorting criteria.  One of, or a list of, "minn", "maxn",
+            "minminmjd", "maxminmjd", "minmaxmjd", "maxmaxmjd", "minra",
+            "maxra", "mindec", "maxdec", "minmag", "maxmag", "minsnr",
+            "maxsnr", "minn_in_window", "maxn_in_window",
+            "minn_out_window", "maxn_out_window".  "max" means sort
+            descending, "min" means sort ascending.
+
+            "mag" refers to the minimum detection of a magnitude.  (So
+            "minmag" means sort by minimum (brightest) magnitude
+            ascending, "maxmag" means sort by minimum (brightest)
+            magnitude descending.  The former is what you want if you
+            want to find the brightest detections.)
+
+            "snr" refers to the maximum snr of any detection.
+
+            "minn_in_window" and "maxn_in_window" require include_min_n
+            and at least one of include_mjd0 or include_mjd1.  (You will
+            get SQL errors if you try to do it wrong.)
+
+            "minn_out_window" and "maxn_out_window" require
+            exclude_max_n and at least one of exclude_mjd0 or
+            exclude_mjd1.  (You will get SQL errors if you try to do it
+            wrong.)
+
+          limit: int (optional)
+            If given, only return this many objects.
+
+          offset: int (optional)
+            Only really makes sense to use with limit.  If given, the
+            limit objects will start at this offset.  So, assuming that
+            new detections are not being saved to the database (which is
+            a pretty big assumption...), repeated calls starting limit
+            at 0 and incrementing by offset until <offset are returned
+            lets you step through everything.
+
+        Returns
+        =======
+          Dictionary with two keys, 'params' and 'objects'.
+
+          'params' returns all the parameters you specified (except for
+          pgdb).  The ones you didn't include have their default (which
+          is usually None).
+
+          'objects' is itself a dictionary.  Each value in the objects
+          dictionary is a list, all lists of the same length.  The
+          keys are (without any promise WRT ordering):
+
+             object_id
+             name
+             ra
+             dec
+             gallat    [ NOTE: currently always None, this is broken ]
+             n         [ number of detections ]
+             minmag    [ minimum (brightest) magnitude of all detections ]
+             maxsnr    [ maximum S/N of all detections ]
+             nfilters  [ number of different filters with detections ]
+
+          If you specified include_mjd0 or include_mjd1, additional columns:
+
+             n_in_window
+             minmag_in_window
+             maxsnr_in_window
+             nfilters_in_window
+
+          If you specified exclude_mjd0 or exclude_mjd1, additional columns:
+
+             n_out_window,
+             minmag_out_window,
+             maxsnr_out_window,
+
+          The value of the 'objects' return is (I think) suitable for
+          direct import into a pandas dataframe, though you should make
+          sure to use pyarrow types (which can handle integer fields
+          with nulls without turning them into doubles).
+
+        """
+        omgdebug = False
+        omgomgomgdebug = False
+
+        SCLogger.debug( "find_objects starting" )
+
+        params = { 'provtag': None,
+                   'minra': None,
+                   'maxra': None,
+                   'mindec': None,
+                   'maxdec': None,
+                   'minrb': None,
+                   'minsn': None,
+                   'min_n': None,
+                   'min_nbands': None,
+                   'include_mjd0': None,
+                   'include_mjd1': None,
+                   'include_minrb': None,
+                   'include_minsn': None,
+                   'include_min_n': None,
+                   'exclude_mjd0': None,
+                   'exclude_mjd1': None,
+                   'exclude_minrb': None,
+                   'exclude_minsn': None,
+                   'exclude_max_n': None,
+                   'offset': None,
+                   'limit': None,
+                   'orderby': "maxn"
+                  }
+
+        if not set( inparams.keys() ).issubset( set( params.keys() ) ):
+            raise ValueError( f"Unknown parameters passed to Object.find_objects: "
+                              f"{set(inparams.keys())-set(params.keys())}" )
+        params.update( inparams )
+        if params['provtag'] is None:
+            raise ValueError( "Must give Object.find_objects a provtag." )
+
+        if params['orderby'] is None:
+            if ( params['offset'] is None ) or ( params['limit'] is None ):
+                SCLogger.warning( "Finding objects using offset and/or limit without orderby is a bad idea." )
+            orderby = sql.SQL( "" )
+        else:
+            orderbysql = { 'minn': 'n',
+                           'maxn': 'n DESC',
+                           'minminmjd': 'minmjd',
+                           'maxminmjd': 'minmjd DESC',
+                           'minmaxmjd': 'maxmjd',
+                           'maxmaxmjd': 'maxmjd DESC',
+                           'minra': 'ra',
+                           'maxra': 'ra DESC',
+                           'mindec': 'dec',
+                           'maxdec': 'dec DESC',
+                           'minmag': 'minmag',
+                           'maxmag': 'minmag DESC',
+                           'minsnr': 'maxsnr',
+                           'maxsnr': 'maxsnr DESC',
+                           'minn_in_window': 'n_in_window',
+                           'maxn_in_window': 'n_in_window DESC',
+                           'minn_out_window': 'n_out_window',
+                           'maxn_out_window': 'n_out_window DESC'
+                          }
+            orderby = "ORDER BY "
+            orderfields = listify( params['orderby'], require_string=True )
+            comma = ""
+            for field in orderfields:
+                if field not in orderbysql.keys():
+                    raise ValueError( f"Unknown sort key {field}" )
+                orderby += f"{comma}{orderbysql[field]}"
+                comma = ", "
+            orderby = sql.SQL( orderby )
+
+        radecwhere = ""
+        if ( params['minra'] is not None ) and ( params['maxra'] is not None ):
+            if ( params['minra'] > params['maxra'] ):
+                radecwhere += ( "\n        AND ( ( o.ra>={minra} AND o.ra<=360. ) OR "
+                                "( o.ra<={maxra} AND (o.ra >= 0.) ) )" )
+            else:
+                radecwhere += "\n        AND o.ra>={minra} AND o.ra<={maxra}"
+        elif params['minra'] is not None:
+            radecwhere += "\n        AND o.ra>={minra}"
+        elif params['maxra'] is not None:
+            radecwhere += "\n        AND o.ra<={maxra}"
+
+        if params['mindec'] is not None:
+            radecwhere += "\n        AND o.dec>={mindec}"
+        if params['maxdec'] is not None:
+            radecwhere += "\n        AND o.dec<={maxdec}"
+        radecwhere = sql.SQL( radecwhere ).format( minra=params['minra'], maxra=params['maxra'],
+                                                   mindec=params['mindec'], maxdec=params['maxdec'] )
+
+        innerq_template = sql.SQL( textwrap.dedent(
+            """\
+            SELECT m.object_id, o.name, o.ra, o.dec, o.gallat,
+                   m._id, i.mjd, i.filter, z.zp, m.flux_psf, m.flux_psf_err, ms.provenance_id
+                  FROM measurements m
+                  INNER JOIN objects o ON m.object_id=o._id
+                  INNER JOIN measurement_sets ms ON m.measurementset_id=ms._id
+                  {rbjoin}
+                  INNER JOIN cutouts c ON ms.cutouts_id=c._id
+                  INNER JOIN source_lists s ON c.sources_id=s._id
+                  INNER JOIN images i ON s.image_id=i._id
+                  INNER JOIN image_subtraction_components isc ON isc.image_id=i._id
+                  INNER JOIN zero_points z ON isc.new_zp_id=z._id
+                  WHERE ms.provenance_id={measprov}{radecwhere}"""
+        ) )
+
+        with PGDB( pgdb ) as pgdb:
+            try:
+                provs = Provenance.get_for_tag( params['provtag'], pgdb=pgdb )
+
+                if ( params['include_mjd0'] is not None ) or ( params['include_mjd1'] is not None ):
+                    if params['include_min_n'] is None:
+                        raise ValueError( "Must include a minimum in-window number with include_mjd0 "
+                                          "and/or include_mjd1" )
+                    cuts = sql.SQL( "" )
+                    if params['include_mjd0'] is not None:
+                        cuts += sql.SQL( "\n        AND i.mjd>={mjd0}" ).format( mjd0=params['include_mjd0'] )
+                    if params['include_mjd1'] is not None:
+                        cuts += sql.SQL( "\n        AND i.mjd<={mjd1}" ).format( mjd1=params['include_mjd1'] )
+                    if params['include_minsn'] is not None:
+                        cuts += sql.SQL( "\n        AND m.flux_psf_err>0 AND m.flux_psf>={minsn}*m.flux_psf_err"
+                                        ).format( minsn=params['include_minsn'] )
+                    if params['include_minrb'] is not None:
+                        rbjoin = sql.SQL( "      INNER JOIN deepscore_sets ds ON ds.measurementset_id=ms._id\n"
+                                          "                                  AND ds.provenance_id={dsprov}\n"
+                                          "      INNER JOIN deepscores d ON d.deepscoreset_id=ds._id\n"
+                                          "                             AND d.index_in_sources=m.index_in_sources\n"
+                                          "                             AND d.score>={minrb}"
+                                         ). format( dsprov=provs['scoring'].id, minrb=params['include_minrb'] )
+                    else:
+                        rbjoin = sql.SQL( "" )
+
+                    in_window_q = sql.SQL( textwrap.dedent(
+                        """\
+                        CREATE TEMP TABLE temp_objectsearch_inwindow AS
+                        SELECT * FROM (
+                          SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
+                                 any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                 COUNT(DISTINCT filter) AS nfilters_in_window,
+                                 COUNT(_id) AS n_in_window, MIN(mag) AS minmag_in_window,
+                                 MAX(snr) AS maxsnr_in_window
+                          FROM
+                          ( SELECT _id, object_id, name, ra, dec, gallat, mjd, filter,
+                                   CASE WHEN flux_psf > 0 THEN -1.085736*ln(flux_psf)+sq.zp ELSE NULL END AS mag,
+                                   CASE WHEN flux_psf_err > 0 THEN flux_psf/flux_psf_err ELSE NULL END AS snr
+                            FROM (
+                              {innerq}{cuts}
+                            ) sq
+                          ) subsubq
+                          GROUP BY object_id, name, ra, dec, gallat
+                        ) subq
+                        WHERE n_in_window>={minn}
+                        """
+                    ) ).format( innerq=innerq_template.format( rbjoin=rbjoin,
+                                                               measprov=provs['measuring'].id,
+                                                               radecwhere=radecwhere ),
+                                cuts=cuts,
+                                minn=params['include_min_n'] )
+                else:
+                    in_window_q = None
+
+                if ( params['exclude_mjd0'] is not None ) or ( params['exclude_mjd1'] is not None ):
+                    if ( params['exclude_mjd0'] is not None ) and ( params['exclude_mjd1'] is not None ):
+                        cuts = sql.SQL( "\n        AND ( mjd<={mjd0} OR mjd>={mjd1} )"
+                                        ).format( mjd0=params['exclude_mjd0'], mjd1=params['exclude_mjd1'] )
+                    elif params['exclude_mjd0'] is not None:
+                        cuts = sql.SQL( "\n        AND mjd<{mjd0}" ).format( mjd0=params['exclude_mjd0'] )
+                    else:
+                        cuts = sql.SQL( "\n        AND mjd>{mjd1}" ).format( mjd1=params['exclude_mjd1'] )
+                    if params['exclude_minsn'] is not None:
+                        cuts += sql.SQL( "\n        AND flux_psf_err>0 AND flux_psf>={minsn}*flux_psf_err"
+                                        ).format( minsn=params['exclude_minsn'] )
+                    if params['exclude_minrb'] is not None:
+                        rbjoin = sql.SQL( "      INNER JOIN deepscore_sets ds ON ds.measurementset_id=ms._id\n"
+                                          "                                  AND ds.provenance_id={dsprov}\n"
+                                          "      INNER JOIN deepscores d ON d.deepscoreset_id=ds._id\n"
+                                          "                             AND d.index_in_sources=m.index_in_sources\n"
+                                          "                             AND d.score>={minrb}\n"
+                                         ).format( dsprov=provs['scoring'].id, minrb=params['exclude_minrb'] )
+                    else:
+                        rbjoin = sql.SQL( "" )
+
+                    if in_window_q is not None:
+                        out_window_q = sql.SQL( textwrap.dedent(
+                            """\
+                            CREATE TEMP TABLE temp_objectsearch_outwindow AS
+                            SELECT * FROM (
+                              SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
+                                     any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                     any_value(nfilters_in_window) AS nfilters_in_window,
+                                     any_value(n_in_window) AS n_in_window,
+                                     any_value(minmag_in_window) AS minmag_in_window,
+                                     any_value(maxsnr_in_window) AS maxsnr_in_window,
+                                     SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) AS n_out_window,
+                                     MIN(mag) AS minmag_out_window, MAX(snr) AS maxsnr_out_window
+                              FROM (
+                                SELECT iw.object_id, iw.name, iw.ra, iw.dec, iw.gallat,
+                                       iw.nfilters_in_window, iw.n_in_window,
+                                       iw.minmag_in_window, iw.maxsnr_in_window,
+                                       sq._id,
+                                       CASE WHEN sq.flux_psf > 0 THEN -1.085736*ln(sq.flux_psf)+sq.zp
+                                            ELSE NULL END AS mag,
+                                       CASE WHEN sq.flux_psf_err > 0 THEN sq.flux_psf/sq.flux_psf_err
+                                            ELSE NULL END AS snr
+                                FROM temp_objectsearch_inwindow iw
+                                LEFT JOIN (
+                                  {innerq}{cuts}
+                                ) sq ON sq.object_id = iw.object_id
+                              ) subsubq
+                              GROUP BY object_id
+                            ) subq
+                            WHERE n_out_window<={maxout}
+                            """
+                        ) ).format( innerq=innerq_template.format( rbjoin=rbjoin,
+                                                                   measprov=provs['measuring'].id,
+                                                                   radecwhere=radecwhere ),
+                                    cuts=cuts, maxout=params['exclude_max_n'] )
+
+                    else:
+                        # Can't do the cut here, because we don't know enough to join to
+                        #   the other query.  So, the maxout will be interpolated in the
+                        #   final join below.
+                        out_window_q = sql.SQL( textwrap.dedent(
+                            """\
+                            CREATE TEMP TABLE temp_objectsearch_outwindow AS
+                            SELECT * FROM (
+                              SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
+                                     any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                     SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) AS n_out_window,
+                                     MIN(mag) AS minmag_out_window, MAX(snr) AS maxsnr_out_window
+                              FROM (
+                                SELECT _id, object_id, name, ra, dec, gallat, mjd,
+                                       CASE WHEN flux_psf > 0 THEN -1.085736*ln(flux_psf)+zp ELSE NULL END AS mag,
+                                       CASE WHEN flux_psf_err > 0 THEN flux_psf/flux_psf_err ELSE NULL END AS snr
+                                FROM (
+                                  {innerq}{cuts}
+                                ) sq
+                              ) subsubq
+                              GROUP BY object_id
+                            ) subq
+                            """
+                        ) ).format( innerq=innerq_template.format( rbjoin=rbjoin,
+                                                                   measprov=provs['measuring'].id,
+                                                                   radecwhere=radecwhere ),
+                                    cuts=cuts )
+                else:
+                    out_window_q = None
+
+
+
+                if params['minsn'] is not None:
+                    cuts = sql.SQL( "\n        AND flux_psf_err>0 AND flux_psf>={minsnr}*flux_psf_err"
+                                   ).format( minsnr=params['minsn'] )
+                else:
+                    cuts = sql.SQL( "" )
+                if params['minrb'] is not None:
+                    rbjoin = sql.SQL("      INNER JOIN deepscore_sets ds ON ds.measurementset_id=ms._id\n"
+                                     "                                  AND ds.provenance_id={dsprov}\n"
+                                     "      INNER JOIN deepscores d ON d.deepscoreset_id=ds._id\n"
+                                     "                             AND d.index_in_sources=m.index_in_sources\n"
+                                     "                             AND d.score>={minrb}\n"
+                                     ).format( dsprov=provs['scoring'].id, minrb=params['minrb'] )
+                else:
+                    rbjoin = sql.SQL( "" )
+
+                if in_window_q is not None:
+                    fields = [ 'nfilters_in_window', 'n_in_window',
+                               'minmag_in_window', 'maxsnr_in_window' ]
+                    if out_window_q is not None:
+                        jtab = sql.Identifier( "temp_objectsearch_outwindow" )
+                        fields.extend( [ 'n_out_window', 'minmag_out_window', 'maxsnr_out_window' ] )
+                    else:
+                        jtab= sql.Identifier( "temp_objectsearch_inwindow" )
+                    anyfields = sql.SQL(",").join( sql.SQL( "any_value({owf}) AS {f}" )
+                                                   .format( owf=sql.Identifier('ow', f), f=sql.Identifier(f) )
+                                                   for f in fields )
+                    fields = sql.SQL(",").join( sql.Identifier('ow', f) for f in fields )
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT object_id, name, ra, dec, gallat, n, minmag, maxsnr, {fields}
+                        FROM (
+                          SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
+                                 any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                 SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) as n,
+                                 MIN(mag) AS minmag, MAX(snr) AS maxsnr,
+                                 MIN(mjd) AS minmjd, MAX(mjd) AS maxmjd,
+                                 COUNT(DISTINCT filter) AS nfilters,
+                                 {anyfields}
+                          FROM (
+                            SELECT {fields}, iq._id, iq.mjd, iq.object_id, iq.name, iq.filter,
+                                   iq.ra, iq.dec, iq.gallat,
+                                   CASE WHEN iq.flux_psf>0 THEN -1.085736*ln(iq.flux_psf)+iq.zp ELSE NULL END AS mag,
+                                   CASE WHEN iq.flux_psf_err>0 THEN iq.flux_psf/iq.flux_psf_err ELSE NULL END AS snr
+                            FROM {jtab} ow
+                            LEFT JOIN (
+                              {innerq}{cuts}
+                            ) iq ON iq.object_id = ow.object_id
+                          ) ow
+                          GROUP BY object_id
+                        ) ow
+                        """ ) ).format( innerq=innerq_template.format( rbjoin=rbjoin, radecwhere=radecwhere,
+                                                                       measprov=provs['measuring'].id ),
+                                        jtab=jtab, fields=fields, anyfields=anyfields, cuts=cuts )
+                elif out_window_q is not None:
+                    fields = [ 'n_out_window', 'minmag_out_window', 'maxsnr_out_window' ]
+                    anyfields = sql.SQL(",").join( sql.SQL( "any_value({owf}) AS {f}" )
+                                                   .format( owf=sql.Identifier('ow', f), f=sql.Identifier(f) )
+                                                   for f in fields )
+                    fields = sql.SQL(",").join( sql.Identifier('ow', f) for f in fields )
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT object_id, name, ra, dec, gallat, n, minmag, maxsnr, {fields}
+                        FROM (
+                          SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
+                                 any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                 SUM( CASE WHEN _id IS NULL THEN 0 ELSE 1 END ) as n,
+                                 MIN(mag) AS minmag, MAX(snr) AS maxsnr,
+                                 MIN(mjd) AS minmjd, MAX(mjd) AS maxmjd,
+                                 COUNT(DISTINCT filter) AS nfilters,
+                                 {anyfields}
+                          FROM (
+                            SELECT {fields}, iq._id, iq.mjd, iq.object_id, iq.name, iq.filter,
+                                   iq.ra, iq.dec, iq.gallat,
+                                   CASE WHEN iq.flux_psf>0 THEN -1.085736*ln(iq.flux_psf)+iq.zp ELSE NULL END AS mag,
+                                   CASE WHEN iq.flux_psf_err>0 THEN iq.flux_psf/iq.flux_psf_err ELSE NULL END AS snr
+                            FROM (
+                              {innerq}{cuts}
+                            ) iq
+                            LEFT JOIN temp_objectsearch_outwindow ow
+                                   ON iq.object_id = ow.object_id
+                          ) ow
+                          WHERE ow.n_out_window IS NULL OR ow.n_out_window<={maxout}
+                          GROUP BY object_id
+                        ) ow
+                        """ ) ).format( innerq=innerq_template.format( rbjoin=rbjoin, radecwhere=radecwhere,
+                                                                       measprov=provs['measuring'].id ),
+                                        fields=fields, anyfields=anyfields, cuts=cuts,
+                                        maxout=params['exclude_max_n'] )
+                else:
+                    q = sql.SQL( textwrap.dedent(
+                        """\
+                        SELECT object_id, name, ra, dec, gallat, n, minmag, maxsnr
+                        FROM (
+                          SELECT object_id, any_value(name) AS name, any_value(ra) AS ra,
+                                 any_value(dec) AS dec, any_value(gallat) AS gallat,
+                                 COUNT(_id) AS n, MIN(mag) AS minmag, MAX(snr) AS maxsnr,
+                                 MIN(mjd) AS minmjd, MAX(mjd) AS maxmjd, COUNT(DISTINCT filter) AS nfilters
+                          FROM (
+                            SELECT object_id, name, ra, dec, gallat, _id, mjd, filter, provenance_id,
+                                   CASE WHEN flux_psf > 0 THEN -1.085736*ln(flux_psf)+zp ELSE NULL END as mag,
+                                   CASE WHEN flux_psf_err > 0 THEN flux_psf/flux_psf_err ELSE NULL END as snr
+                            FROM (
+                              {innerq}{cuts}
+                            ) sq
+                          ) subsubq
+                         GROUP BY object_id
+                        ) subq
+                        """ ) ).format( innerq=innerq_template.format( rbjoin=rbjoin,
+                                                                       measprov=provs['measuring'].id,
+                                                                       radecwhere=radecwhere ),
+                                        cuts=cuts )
+
+                if params['min_n'] is not None:
+                    q += sql.SQL( "WHERE n>={minn}\n" ).format( minn=params['min_n'] )
+
+                q += orderby + sql.SQL( "\n" )
+
+                if params['limit'] is not None:
+                    q += sql.SQL( "LIMIT {limit}\n" ).format( limit=params['limit'] )
+                if params['offset'] is not None:
+                    q += sql.SQL( "OFFSET {offset}\n" ).format( offset=params['offset'] )
+                else:
+                    params['offset'] = 0
+
+
+                def dumpalump( pgdb, tab, rows=None, cols=None ):
+                    if rows is None:
+                        rows, cols = pgdb.execute( sql.SQL( "SELECT * FROM {tab}" ).format( tab=sql.Identifier(tab) ) )
+                    strio = io.StringIO()
+                    strio.write( f"Dump of table {tab}:\n" )
+                    strio.write( " ".join( f"{c:12.12s}" for c in cols ) )
+                    strio.write( "\n" )
+                    strio.write( " ".join( "------------" for c in cols ) )
+                    strio.write( "\n" )
+                    strio.write( "\n".join( " ".join( f"{str(r):12.12s}" for r in row )  for row in rows ) )
+                    strio.write( "\n" )
+                    SCLogger.debug( strio.getvalue() )
+
+                if in_window_q is not None:
+                    SCLogger.debug( "find_objects sending in-window query" )
+                    pgdb.execute( in_window_q )
+                    if omgdebug:
+                        rows, cols = pgdb.execute( "SELECT COUNT(*) FROM temp_objectsearch_inwindow" )
+                        SCLogger.debug( f"temp_objectsearch_inwindow has {rows[0][0]} rows" )
+                        if omgomgomgdebug: dumpalump( pgdb, 'temp_objectsearch_inwindow' )
+
+                if out_window_q is not None:
+                    SCLogger.debug( "find_objects sending out-window query" )
+                    pgdb.execute( out_window_q )
+                    if omgdebug:
+                        rows, cols = pgdb.execute( "SELECT COUNT(*) FROM temp_objectsearch_outwindow" )
+                        SCLogger.debug( f"temp_objectsearch_outwindow has {rows[0][0]} rows" )
+                        if omgomgomgdebug: dumpalump( pgdb, 'temp_objectsearch_outwindow' )
+
+                SCLogger.debug( "find_objects sending final query" )
+                rows, cols = pgdb.execute( q )
+                if omgdebug:
+                    SCLogger.debug( f"Final query returned {len(rows)} rows" )
+                    if omgomgomgdebug: dumpalump( pgdb, '(final query)', rows, cols )
+
+            finally:
+                # Make sure to clean up
+                pgdb.rollback()
+                pgdb.execute( "DISCARD TEMP" )
+
+            SCLogger.debug( "find_objects packaging results" )
+            rval = { 'params': params,
+                     'objects': { c: [ r[i] for r in rows ] for i, c in enumerate(cols) }
+                    }
+            SCLogger.debug( "find_objects returning" )
+            return rval
 
 
 class ObjectPosition( Base, UUIDMixin, SpatiallyIndexed ):
@@ -970,6 +1832,9 @@ class ObjectCatalogMatch:
                 ra = row['ra']
                 dec = row['dec']
                 newmatches = cls._generate_new_matches( objid, ra, dec, radius, **kwargs )
+
+                # Make sure to free shared locks
+                dbcon.rollback()
 
                 if found_existing:
                     if not cls._compare_matches( matches, newmatches ):

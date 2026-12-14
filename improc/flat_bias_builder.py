@@ -632,10 +632,10 @@ class FlatBuilder:
                     for chip in files_by_chip.keys():
                         if len( files_by_chip[chip] ) > self.pars.nmax:
                             files_by_chip[chip] = files_by_chip[chip][:self.pars.nmax]
-        else:
-            if len(rows) > self.pars.nmax:
-                SCLogger.info( f"Reducing to {self.pars.nmax} {table} as specified" )
-                rows = rows[:self.pars.nmax]
+            else:
+                if len(rows) > self.pars.nmax:
+                    SCLogger.info( f"Reducing to {self.pars.nmax} {table} as specified" )
+                    rows = rows[:self.pars.nmax]
 
 
         if files_by_chip is not None:
