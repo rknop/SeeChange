@@ -5,22 +5,22 @@ import numpy as np
 
 import sep
 
-from models.base import PGDB
-from models.provenance import Provenance
-from models.image import Image
-from models.calibrator_set import CalibratorSet
-from models.enums_and_bitflags import (
+from seechange.models.base import PGDB
+from seechange.models.provenance import Provenance
+from seechange.models.image import Image
+from seechange.models.calibrator_set import CalibratorSet
+from seechange.models.enums_and_bitflags import (
     image_preprocessing_inverse,
     string_to_bitflag,
     flag_image_bits_inverse,
     BitFlagConverter )
 
 
-from pipeline.parameters import Parameters
-from pipeline.processobject import ProcessObject
-from pipeline.pipeline import Pipeline
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.processobject import ProcessObject
+from seechange.pipeline.pipeline import Pipeline
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 class ParsPreprocessor( Parameters ):

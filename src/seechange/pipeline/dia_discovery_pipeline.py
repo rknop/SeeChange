@@ -1,33 +1,33 @@
 import copy
 
-from models.provenance import Provenance
-from models.exposure import Exposure
-from models.image import Image
-from models.source_list import SourceList
-from models.background import Background
-from models.psf import PSF
-from models.world_coordinates import WorldCoordinates
-from models.zero_point import ZeroPoint
-from models.reference import Reference
-from models.cutouts import Cutouts
-from models.measurement import MeasurementSet, Measurements
-from models.deepscore import DeepScoreSet, DeepScores
+from seechange.models.provenance import Provenance
+from seechange.models.exposure import Exposure
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.models.background import Background
+from seechange.models.psf import PSF
+from seechange.models.world_coordinates import WorldCoordinates
+from seechange.models.zero_point import ZeroPoint
+from seechange.models.reference import Reference
+from seechange.models.cutouts import Cutouts
+from seechange.models.measurement import MeasurementSet, Measurements
+from seechange.models.deepscore import DeepScoreSet, DeepScores
 
-from pipeline.pipeline import Pipeline
-from pipeline.exposure_splitter import ExposureSplitter
-from pipeline.preprocessing import Preprocessor
-from pipeline.detection import Detector
-from pipeline.astro_cal import AstroCalibrator
-from pipeline.photo_cal import PhotCalibrator
-from improc.alignment import Aligner
-from pipeline.subtraction import Subtractor
-from pipeline.cutting import Cutter
-from pipeline.measuring import Measurer
-from pipeline.scoring import Scorer
-from pipeline.alerting import Alerter
+from seechange.pipeline.pipeline import Pipeline
+from seechange.pipeline.exposure_splitter import ExposureSplitter
+from seechange.pipeline.preprocessing import Preprocessor
+from seechange.pipeline.detection import Detector
+from seechange.pipeline.astro_cal import AstroCalibrator
+from seechange.pipeline.photo_cal import PhotCalibrator
+from seechange.improc.alignment import Aligner
+from seechange.pipeline.subtraction import Subtractor
+from seechange.pipeline.cutting import Cutter
+from seechange.pipeline.measuring import Measurer
+from seechange.pipeline.scoring import Scorer
+from seechange.pipeline.alerting import Alerter
 
-from util.logger import SCLogger
-from util.util import NotDefined
+from seechange.util.logger import SCLogger
+from seechange.util.util import NotDefined
 
 
 class DifferenceImagingTransientDiscoveryPipeline( Pipeline ):

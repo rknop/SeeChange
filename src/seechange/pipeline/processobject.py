@@ -1,7 +1,8 @@
-from models.provenance import CodeVersion
-from pipeline.Parameters import Parameters
-from util.util import NoValue
 import numbers
+
+from seechange.models.provenance import CodeVersion
+from seechange.pipeline.Parameters import Parameters
+from seechange.util.util import NoValue
 
 
 class ProcessObject:

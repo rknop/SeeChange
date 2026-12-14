@@ -11,28 +11,28 @@ from psycopg import sql
 
 import sep
 
-from models.base import PGDB, FileOnDiskMixin
-from models.enums_and_bitflags import BitFlagConverter
-from models.provenance import Provenance, CodeVersion
-from models.image import Image
-from models.world_coordinates import WorldCoordinates
+from seechange.models.base import PGDB, FileOnDiskMixin
+from seechange.models.enums_and_bitflags import BitFlagConverter
+from seechange.models.provenance import Provenance, CodeVersion
+from seechange.models.image import Image
+from seechange.models.world_coordinates import WorldCoordinates
 
-from pipeline.parameters import Parameters
-# from pipeline.data_store import DataStore
-from pipeline.detection import Detector
-from pipeline.astro_cal import AstroCalibrator
-from pipeline.photo_cal import PhotCalibrator
+from seechange.pipeline.parameters import Parameters
+# from seechange.pipeline.data_store import DataStore
+from seechange.pipeline.detection import Detector
+from seechange.pipeline.astro_cal import AstroCalibrator
+from seechange.pipeline.photo_cal import PhotCalibrator
 
-from improc.bitmask_tools import dilate_bitflag
-from improc.inpainting import Inpainter
-from improc.alignment import ImageAligner
-from improc.tools import sigma_clipping
-import improc.tools
+from seechange.improc.bitmask_tools import dilate_bitflag
+from seechange.improc.inpainting import Inpainter
+from seechange.improc.alignment import ImageAligner
+from seechange.improc.tools import sigma_clipping
+import seechange.improc.tools
 
-from util.config import Config
-from util.fits import save_fits_image_file, read_fits_image
-from util.exceptions import SubprocessFailure
-from util.logger import SCLogger
+from seechange.util.config import Config
+from seechange.util.fits import save_fits_image_file, read_fits_image
+from seechange.util.exceptions import SubprocessFailure
+from seechange.util.logger import SCLogger
 
 
 class ParsCoadd(Parameters):
@@ -643,7 +643,7 @@ class Coadder:
                 if targds is None:
                     raise RuntimeError( "Need either an alignment_wcs or an alignment_target_datastore" )
                 hdr = targds.image.header.copy()
-                improc.tools.strip_wcs_keywords( hdr )
+                seechange.improc.tools.strip_wcs_keywords( hdr )
                 hdr.update( targds.wcs.wcs.to_header( relax=True ) )
 
             hdr.tofile( tmpdir / 'coadd.head' )
@@ -658,7 +658,7 @@ class Coadder:
 
                 if alignment_wcs is not None:
                     hdr = ds.image.header
-                    improc.tools.strip_wcs_keywords( hdr )
+                    seechange.improc.tools.strip_wcs_keywords( hdr )
                     hdr.update( ds.wcs.wcs.to_header( relax=True ) )
 
                 else:
@@ -672,7 +672,7 @@ class Coadder:
 
                     # Need to write out a temporary image whose header has this new wcs
                     hdr = ds.image.header.copy()
-                    improc.tools.strip_wcs_keywords( hdr )
+                    seechange.improc.tools.strip_wcs_keywords( hdr )
                     hdr.update( dswcs.to_header( relax=True ) )
 
                 # Background subtract

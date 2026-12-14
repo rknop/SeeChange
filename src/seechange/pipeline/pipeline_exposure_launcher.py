@@ -8,15 +8,15 @@ import signal
 
 from psycopg import sql
 
-from util.conductor_connector import ConductorConnector
-from util.logger import SCLogger
-import util.util
+from seechange.util.conductor_connector import ConductorConnector
+from seechange.util.logger import SCLogger
+from seechange.util.exceptions import DatabaseCorruptionError, reconstruct_commandline
 
-from models.base import PGDB
-from models.knownexposure import KnownExposure
+from seechange.models.base import PGDB
+from seechange.models.knownexposure import KnownExposure
 
-from pipeline.exposure_processor import ExposureProcessor
-from pipeline.top_level import Pipeline
+from seechange.pipeline.exposure_processor import ExposureProcessor
+from seechange.pipeline.top_level import Pipeline
 
 
 class ExposureLauncher:
@@ -218,8 +218,7 @@ class ExposureLauncher:
                         raise RuntimeError( f"The conductor gave me KnownExposure id {data['knownexposure_id']}, "
                                             f"but I can't find it in the knownexposures table" )
                     if len( knownexp ) > 1:
-                        raise util.util.DatabaseCorruptionError( 'known_exposures', len(rows),
-                                                                 data['knownexposure_id'] );
+                        raise DatabaseCorruptionError( 'known_exposures', len(rows), data['knownexposure_id'] );
                     knownexp = KnownExposure.create( **rows[0] )
 
                 # Figure out what step we're supposed to run through
@@ -392,7 +391,7 @@ environment variable anyway.)
     worker_log_level = loglookup[ args.worker_log_level.lower() ]
 
     SCLogger.info( "pipeline_exposure_launcher run with:\n"
-                   f"{util.util.reconstruct_commandline(parser, args, 'pipeline_exposure_launcher.py')}" )
+                   f"{reconstruct_commandline(parser, args, 'pipeline_exposure_launcher.py')}" )
 
     posargs = [ args.cluster_id, args.node_id ]
     kwargs = { "numprocs": args.numprocs,

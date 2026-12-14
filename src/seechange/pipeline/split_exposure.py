@@ -5,8 +5,8 @@ from pipeline.processobject import ProcessObject
 from pipeline.parameters import Parameters
 from pipeline.pipeline import Pipeline
 
-import util.util
-from util.logger import SCLogger
+from seechange.util.util import NotDefined, is_actual_iterable
+from seechange.util.logger import SCLogger
 
 
 class ParsExposureSplitter( Parameters ):
@@ -113,7 +113,7 @@ class ExposureSplitter( ProcessObject ):
 
         improp = 'raw_image' if raw else 'image'
 
-        if util.util.is_actual_iterable( section_id ):
+        if is_actual_iterable( section_id ):
             SCLogger.info( f"Exposure splitter extracting {len(section_id)} images." )
             pips = [ self.pipeline.copy( deep=self.pars.deep_copy,
                                          keep_status=self.pars.keep_status,
@@ -127,7 +127,7 @@ class ExposureSplitter( ProcessObject ):
 
         else:
             if ( ( improp in self.pipeline.products ) and ( self.pipeline.products[improp] is not None ) and
-                 ( self.pipeline.products[improp] != util.util.NotDefined ) ):
+                 ( self.pipeline.products[improp] != NotDefined ) ):
                 if self.pipeline.products[improp].section_id != section_id:
                     raise ValueError( f"Ran ExposureSplitter with section_id={section_id} on a pipeline "
                                       f"that already had an image with section_id "

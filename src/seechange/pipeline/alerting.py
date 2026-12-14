@@ -14,13 +14,13 @@ import hop
 import hop.auth
 import hop.models
 
-from models.base import PGDB
-from models.image import Image
-from models.deepscore import DeepScoreSet
-from models.object import Object, ObjectLegacySurveyMatch, ObjectGaiaMatch
-from util.config import Config
-from util.logger import SCLogger
-from util.util import NoValue
+from seechange.models.base import PGDB
+from seechange.models.image import Image
+from seechange.models.deepscore import DeepScoreSet
+from seechange.models.object import Object, ObjectLegacySurveyMatch, ObjectGaiaMatch
+from seechange.util.config import Config
+from seechange.util.logger import SCLogger
+from seechange.util.util import NoValue
 
 
 # Alerting doesn't work with the Parameters system because there's no Provenance associated with it,

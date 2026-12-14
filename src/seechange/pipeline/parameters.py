@@ -4,10 +4,10 @@ import copy
 import pyarrow.parquet
 import healpy
 
-import util.config
-from util.logger import SCLogger
-from util.radec import ra_cross_zero_avgra
-import util.util
+from seechange.util.logger import SCLogger
+from seechange.util.radec import ra_cross_zero_avgra
+from util.config import Config
+import seechange.util.util
 
 # parameters that are propagated from one Parameters object
 # to the next when adding embedded objects.
@@ -616,7 +616,7 @@ class Parameters:
                 if not isinstance( everything[i], str ):
                     raise TypeError( "Must pass either strings or dicts in each element of before and after." )
                 if cfg is None:
-                    cfg = util.config.Config.get()
+                    cfg = Config.get()
                 try:
                     d = cfg.value( everything[i] )
                 except Exception:
@@ -923,7 +923,7 @@ class Parameters:
                     output[k] = self[k]
 
         if sort:
-            output = util.util.key_sorted_dict( output )
+            output = seechange.util.util.key_sorted_dict( output )
 
         return output
 

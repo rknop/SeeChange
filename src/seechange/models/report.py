@@ -7,11 +7,11 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as sqlUUID
 
-from models.base import Base, UUIDMixin, PGDB
-from models.provenance import Provenance
-from models.exposure import Exposure
+from seechange.models.base import Base, UUIDMixin, PGDB
+from seechange.models.provenance import Provenance
+from seechange.models.exposure import Exposure
 
-from util.util import parse_dateobs, asUUID
+from seechange.util.util import parse_dateobs, asUUID
 
 
 class Report(Base, UUIDMixin):

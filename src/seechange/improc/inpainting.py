@@ -5,8 +5,8 @@ from scipy.signal import convolve
 from scipy.ndimage import binary_dilation
 from skimage.restoration import inpaint_biharmonic
 
-from pipeline.parameters import Parameters
-from improc.tools import sigma_clipping
+from seechange.pipeline.parameters import Parameters
+from seechange.improc.tools import sigma_clipping
 
 
 class ParsInpainter(Parameters):

@@ -12,15 +12,15 @@ from psycopg import sql
 
 import astropy.table
 import healpy
-from util import ldac
 
-from models.base import PGDB, FileOnDiskMixin
-from models.catalog_excerpt import CatalogExcerpt, GaiaDR3DownloadLock
+from seechange.models.base import PGDB, FileOnDiskMixin
+from seechange.models.catalog_excerpt import CatalogExcerpt, GaiaDR3DownloadLock
 
-from util.exceptions import CatalogNotFoundError
-from util.util import listify, retry_with_sleep
-from util.logger import SCLogger
-from util.config import Config
+from seechange.util import ldac
+from seechange.util.exceptions import CatalogNotFoundError
+from seechange.util.util import listify, retry_with_sleep
+from seechange.util.logger import SCLogger
+from seechange.util.config import Config
 
 
 # Here's a dysfunctionality in queryClient.  It wants ~/.datalab to

@@ -5,8 +5,8 @@ from collections import defaultdict
 
 from scipy.ndimage import gaussian_filter
 
-from models.psf import ImagePSF
-from util.logger import SCLogger
+from seechange.models.psf import ImagePSF
+from seechange.util.logger import SCLogger
 
 # this is commented out as there are some problems installing it
 # consider replacing with https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.moyal.html

@@ -10,24 +10,22 @@ import textwrap
 import numpy as np
 from psycopg import sql
 
-import improc.photometry
-import models.object
-from models.base import PGDB
-from models.provenance import Provenance, ProvenanceTag
-from models.object import ObjectPosition
-from models.image import Image
-from models.source_list import SourceList
-from models.background import Background
-from models.psf import PSF
-from models.refset import RefSet
-from models.diaforcedphot import DiaForcedPhot
-from util.config import Config, NoValue
-from util.logger import SCLogger
-from util.util import listify
-from pipeline.parameters import Parameters
-from pipeline.data_store import ProvenanceTree, DataStore
-from pipeline.subtraction import Subtractor
-import util.util
+import seechange.improc.photometry
+from seechange.models.base import PGDB
+from seechange.models.provenance import Provenance, ProvenanceTag
+from seechange.models.object import Object, ObjectPosition
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.models.background import Background
+from seechange.models.psf import PSF
+from seechange.models.refset import RefSet
+from seechange.models.diaforcedphot import DiaForcedPhot
+from seechange.util.config import Config, NoValue
+from seechange.util.logger import SCLogger
+from seechange.util.util import listify, reconstruct_commandline
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.data_store import ProvenanceTree, DataStore
+from seechange.pipeline.subtraction import Subtractor
 
 
 class ParsLightcurve(Parameters):
@@ -356,7 +354,7 @@ class Lightcurve:
             elif len(rows) == 0:
                 raise ValueError( f"Could not find object with {objcol}={objval}" )
             else:
-                self.object = models.object.Object( **(rows[0]) )
+                self.object = Object( **(rows[0]) )
 
             self.object_position = None
             if self.object_position_prov is not None:
@@ -801,8 +799,9 @@ class Lightcurve:
             # TODO FIGURE THIS OUT (Issue #194)
             new_psf = ds.get_psf()
 
-            measurements = improc.photometry.photometry( sub_image.data, sub_noise, sub_mask, positions=[(xctr, yctr)],
-                                                         psfobj=new_psf, apers=new_zp.aper_cor_radii )
+            measurements = seechange.improc.photometry.photometry( sub_image.data, sub_noise, sub_mask,
+                                                                   positions=[(xctr, yctr)], psfobj=new_psf,
+                                                                   apers=new_zp.aper_cor_radii )
             measurements = measurements[0]
 
             diaforcedphot = DiaForcedPhot(
@@ -1131,7 +1130,7 @@ defined in the ParsLightcurve class definition.
                        else "INFO" )
 
     SCLogger.info( "lightcurve run with:\n"
-                   f"{util.util.reconstruct_commandline(parser, args, 'python /seechange/pipeline/lightcurve.py')}" )
+                   f"{reconstruct_commandline(parser, args, 'python /seechange/pipeline/lightcurve.py')}" )
 
     for kw in [ 'verbose', 'warnings_only', 'errors_only' ]:
         if kw in kwargs:

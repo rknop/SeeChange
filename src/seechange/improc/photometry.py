@@ -7,10 +7,10 @@ import photutils.aperture
 import astropy.modeling.fitting
 from astropy.table import QTable
 
-from improc.tools import make_cutouts
-from models.measurements import Measurements
-from models.enums_and_bitflags import psf_phot_flags_inverse, string_to_bitflag
-from util.logger import SCLogger
+from seechange.improc.tools import make_cutouts
+from seechange.models.measurements import Measurements
+from seechange.models.enums_and_bitflags import psf_phot_flags_inverse, string_to_bitflag
+from seechange.util.logger import SCLogger
 
 
 def photometry( image, noise, mask, positions, apers, measurements=None,

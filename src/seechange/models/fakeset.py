@@ -8,15 +8,15 @@ import sqlalchemy.orm as orm
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.schema import UniqueConstraint
 
-from util.util import asUUID
+from seechange.util.util import asUUID
 
-from models.image import Image
-from models.source_list import SourceList
-from models.psf import PSF
-from models.world_coordinates import WorldCoordinates
-from models.zero_point import ZeroPoint
-from models.deepscore import DeepScoreSet
-from models.base import (
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.models.psf import PSF
+from seechange.models.world_coordinates import WorldCoordinates
+from seechange.models.zero_point import ZeroPoint
+from seechange.models.deepscore import DeepScoreSet
+from seechange.models.base import (
     Base,
     SeeChangeBase,
     UUIDMixin,

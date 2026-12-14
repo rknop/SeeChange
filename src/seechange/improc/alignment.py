@@ -12,27 +12,27 @@ from psycopg import sql
 import astropy.table
 import astropy.wcs.utils
 
-from util import ldac
-from util.exceptions import SubprocessFailure
-from util.fits import read_fits_image, save_fits_image_file
-from util.logger import SCLogger
-from util.exceptions import BadMatchException
-import improc.scamp
-import improc.tools
+from seechange.util import ldac
+from seechange.util.exceptions import SubprocessFailure
+from seechange.util.fits import read_fits_image, save_fits_image_file
+from seechange.util.logger import SCLogger
+from seechange.util.exceptions import BadMatchException
+import seechange.improc.scamp
+import seechange.improc.tools
 
-from models.base import FileOnDiskMixin, PGDB
-from models.provenance import Provenance, CodeVersion
-from models.image import Image
-from models.source_list import SourceList
-from models.psf import PSF
-from models.background import Background
-from models.enums_and_bitflags import string_to_bitflag, flag_image_bits_inverse
+from seechange.models.base import FileOnDiskMixin, PGDB
+from seechange.models.provenance import Provenance, CodeVersion
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.models.psf import PSF
+from seechange.models.background import Background
+from seechange.models.enums_and_bitflags import string_to_bitflag, flag_image_bits_inverse
 
-from pipeline.parameters import Parameters
-from pipeline.detection import Detector
-from pipeline.astro_cal import AstroCalibrator
-from pipeline.photo_cal import PhotCalibrator
-from improc.bitmask_tools import dilate_bitflag
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.detection import Detector
+from seechange.pipeline.astro_cal import AstroCalibrator
+from seechange.pipeline.photo_cal import PhotCalibrator
+from seechange.improc.bitmask_tools import dilate_bitflag
 
 
 class ParsImageAligner(Parameters):
@@ -334,18 +334,18 @@ class ImageAligner:
             # out LDAC files for scamp to chew on.
             datatab = SourceList._convert_to_sextractor_for_saving( datatab )
             source_header = source_image.header.copy()
-            improc.tools.strip_wcs_keywords( source_header )
+            seechange.improc.tools.strip_wcs_keywords( source_header )
             source_header.extend( source_wcs.wcs.to_header(relax=True) )
             ldac.save_table_as_ldac( datatab, tmpimagecat, imghdr=source_header, overwrite=True )
             targetdat = astropy.table.Table( SourceList._convert_to_sextractor_for_saving( target_sources.data ) )
             target_header = target_image.header.copy()
-            improc.tools.strip_wcs_keywords( target_header )
+            seechange.improc.tools.strip_wcs_keywords( target_header )
             target_header.extend( target_wcs.wcs.to_header(relax=True) )
             ldac.save_table_as_ldac( targetdat, tmptargetcat, imghdr=target_header, overwrite=True )
 
             # Scamp it up
             try:
-                swarp_fodder_wcs = improc.scamp.solve_wcs_scamp(
+                swarp_fodder_wcs = seechange.improc.scamp.solve_wcs_scamp(
                     tmptargetcat,
                     tmpimagecat,
                     magkey='MAG',
@@ -548,7 +548,7 @@ class ImageAligner:
             # weights to a temp file too.
 
             hdr = source_image.header.copy()
-            improc.tools.strip_wcs_keywords(hdr)
+            seechange.improc.tools.strip_wcs_keywords(hdr)
             hdr.update(source_wcs.wcs.to_header( relax=True ))
             data = source_bg.subtract_me( source_image.data )
 

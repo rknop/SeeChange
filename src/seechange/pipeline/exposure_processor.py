@@ -8,17 +8,17 @@ import psutil
 
 import psycopg
 
-from util.logger import SCLogger
-from util.util import asUUID
-from util.config import Config
+from seechange.util.logger import SCLogger
+from seechange.util.util import asUUID
+from seechange.util.config import Config
 
-from models.base import PsycopgConnection
-from models.enums_and_bitflags import KnownExposureStateConverter
-from models.instrument import Instrument
-from models.exposure import Exposure
+from seechange.models.base import PsycopgConnection
+from seechange.models.enums_and_bitflags import KnownExposureStateConverter
+from seechange.models.instrument import Instrument
+from seechange.models.exposure import Exposure
 
-from pipeline.data_store import DataStore
-from pipeline.top_level import Pipeline
+from seechange.pipeline.data_store import DataStore
+from seechange.pipeline.top_level import Pipeline
 
 
 class ExposureProcessor:

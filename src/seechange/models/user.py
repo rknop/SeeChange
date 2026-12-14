@@ -5,7 +5,7 @@ from sqlalchemy import orm
 from sqlalchemy.dialects.postgresql import UUID as sqlUUID
 from sqlalchemy.dialects.postgresql import JSONB
 from psycopg import sql
-from models.base import Base, PGDB
+from seechange.models.base import Base, PGDB
 
 
 class AuthUser(Base):

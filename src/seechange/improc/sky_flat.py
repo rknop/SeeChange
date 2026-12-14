@@ -1,8 +1,8 @@
 import numpy as np
 
 
-from improc.simulator import Simulator
-from improc.tools import sigma_clipping
+from seechange.improc.simulator import Simulator
+from seechange.improc.tools import sigma_clipping
 
 
 def calc_sky_flat(images, iterations=3, nsigma=3.0, median=True):
@@ -34,6 +34,8 @@ def calc_sky_flat(images, iterations=3, nsigma=3.0, median=True):
     """
     # TODO: we may need to chop the images into smaller pieces to avoid memory issues
 
+    raise RuntimeError( "Don't use this, use flat_bias_builder.py" )
+    
     if isinstance(images, np.ndarray) and images.ndim == 3:
         pass
     elif isinstance(images, list) and all(isinstance(im, np.ndarray) for im in images):

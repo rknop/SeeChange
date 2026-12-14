@@ -9,16 +9,16 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from psycopg import sql
 
-from util.config import Config
-from util.logger import SCLogger
-from util.radec import ra_cross_zero_avgra
-from models.base import PGDB
-from models.world_coordinates import WorldCoordinates
-from models.zero_point import ZeroPoint
-from models.image import Image
-from models.exposure import Exposure
-from models.reference import Reference
-from pipeline.ref_maker import RefMaker
+from seechange.util.config import Config
+from seechange.util.logger import SCLogger
+from seechange.util.radec import ra_cross_zero_avgra
+from seechange.models.base import PGDB
+from seechange.models.world_coordinates import WorldCoordinates
+from seechange.models.zero_point import ZeroPoint
+from seechange.models.image import Image
+from seechange.models.exposure import Exposure
+from seechange.models.reference import Reference
+from seechange.pipeline.ref_maker import RefMaker
 
 
 # This magic was suggested by Claude to deal with picking a giant self.

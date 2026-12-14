@@ -1,8 +1,8 @@
 import functools
 import requests
 
-from util.logger import SCLogger
-from util.util import retry_with_sleep
+from seechange.util.logger import SCLogger
+from seechange.util.util import retry_with_sleep
 
 
 def retry_post( url, json={}, returnjson=True, retries=5, timeout0=1.0, timeoutfac=2.0, timeoutjitter=0.1,

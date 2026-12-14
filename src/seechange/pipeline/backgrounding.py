@@ -5,15 +5,15 @@ import numpy as np
 from astropy.io import fits
 import sep
 
-from pipeline.parameters import Parameters
-from pipeline.processobject import ProcessObject
-# from pipeline.data_store import DataStore
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.processobject import ProcessObject
+# from seechange.pipeline.data_store import DataStore
 
-from models.background import Background
-from improc.sextrsky import sextrsky
-from improc.sextractor import run_sextractor
+from seechange.models.background import Background
+from seechange.improc.sextrsky import sextrsky
+from seechange.improc.sextractor import run_sextractor
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 class ParsBackgrounder(Parameters):

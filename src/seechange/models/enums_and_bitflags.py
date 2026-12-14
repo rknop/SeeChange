@@ -2,8 +2,8 @@
 
 import numbers
 
-from util.classproperty import classproperty
-import util.util
+from seechange.util.classproperty import classproperty
+from seechange.util.util import is_actual_iterator
 
 
 class EnumConverter:
@@ -213,7 +213,7 @@ class BitFieldConverter:
             if len(unknown) > 0:
                 raise ValueError( f"Unknown bit names: {unknown}" )
 
-        elif util.is_actual_iterable( val ):
+        elif is_actual_iterable( val ):
             bitmask = 0
             for item in val:
                 if not isinstance( item, ( numbers.Integral, str ) ):

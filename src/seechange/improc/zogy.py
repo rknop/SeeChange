@@ -7,7 +7,7 @@ from scipy.stats.distributions import norm, chi2
 
 from improc.bitmask_tools import dilate_bitflag
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 def zogy_subtract(image_ref, image_new, psf_ref, psf_new, noise_ref, noise_new, flux_ref, flux_new, dx=None, dy=None):

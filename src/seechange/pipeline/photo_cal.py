@@ -5,13 +5,13 @@ import astropy.units as u
 
 from models.zero_point import ZeroPoint
 
-import pipeline.catalog_tools
-from pipeline.parameters import Parameters
-from pipeline.processobject import ProcessObject
-# from pipeline.data_store import DataStore
+import seechange.pipeline.catalog_tools
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.processobject import ProcessObject
+# from seechange.pipeline.data_store import DataStore
 
-from util.exceptions import BadMatchException
-from util.logger import SCLogger
+from seechange.util.exceptions import BadMatchException
+from seechange.util.logger import SCLogger
 
 # TODO: Make max_catalog_mag and mag_range_catalog defaults be supplied
 #  by the instrument, since there are going to be different sane defaults
@@ -314,7 +314,7 @@ class PhotCalibrator( ProcessObject ):
                                                f"{self.pars.cross_match_catalog}" )
 
                 catname = self.pars.cross_match_catalog
-                fetch_func = getattr(pipeline.catalog_tools, f'fetch_{catname}_excerpt')
+                fetch_func = getattr(seechange.pipeline.catalog_tools, f'fetch_{catname}_excerpt')
                 catexp = fetch_func(
                     image=image,
                     minstars=self.pars.min_catalog_stars,

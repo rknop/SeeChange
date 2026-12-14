@@ -5,7 +5,7 @@ import datetime
 import numpy as np
 from astropy.io import fits
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 def read_fits_image(filename, ext=None, output='data'):

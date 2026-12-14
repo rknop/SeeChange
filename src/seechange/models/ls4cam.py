@@ -13,18 +13,18 @@ import astropy.time
 import astropy.units as u
 from astropy.io import fits
 
-from models.base import FileOnDiskMixin, PsycopgConnection
-from models.provenance import Provenance
-from models.image import Image
-from models.instrument import ( Instrument,
-                                InstrumentOrientation,
-                                InstrumentOriginExposures,
-                                SensorSection
-                               )
-from util.logger import SCLogger
-from util.config import Config
-from util.fits import read_fits_image
-from util.retrydownload import retry_download
+from seechange.models.base import FileOnDiskMixin, PsycopgConnection
+from seechange.models.provenance import Provenance
+from seechange.models.image import Image
+from seechange.models.instrument import ( Instrument,
+                                          InstrumentOrientation,
+                                          InstrumentOriginExposures,
+                                          SensorSection
+                                         )
+from seechange.util.logger import SCLogger
+from seechange.util.config import Config
+from seechange.util.fits import read_fits_image
+from seechange.util.retrydownload import retry_download
 
 
 class LS4Cam(Instrument):

@@ -5,9 +5,9 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as sqlUUID
 
-from models.base import Base, UUIDMixin
-from models.enums_and_bitflags import KnownExposureStateConverter, ImageTypeConverter
-from util.radec import radec_to_gal_ecl
+from seechange.models.base import Base, UUIDMixin
+from seechange.models.enums_and_bitflags import KnownExposureStateConverter, ImageTypeConverter
+from seechange.util.radec import radec_to_gal_ecl
 
 
 class KnownExposure(Base, UUIDMixin):

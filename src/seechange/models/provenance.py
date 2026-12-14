@@ -13,10 +13,10 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.schema import UniqueConstraint
 
-from util.util import NumpyAndUUIDJsonEncoder, asUUID, listify
-from util.logger import SCLogger
+from seechange.util.util import NumpyAndUUIDJsonEncoder, asUUID, listify
+from seechange.util.logger import SCLogger
 
-from models.base import Base, UUIDMixin, SeeChangeBase, PGDB
+from seechange.models.base import Base, UUIDMixin, SeeChangeBase, PGDB
 
 
 class CodeVersion(Base, UUIDMixin):

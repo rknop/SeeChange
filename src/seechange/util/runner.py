@@ -1,6 +1,6 @@
 from mpi4py import MPI
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 class Runner:

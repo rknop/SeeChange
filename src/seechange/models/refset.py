@@ -2,8 +2,8 @@ import sqlalchemy as sa
 from sqlalchemy import orm
 from psycopg import sql
 
-from models.base import Base, SeeChangeBase, UUIDMixin, HasProvenance, PGDB
-from models.provenance import Provenance
+from seechange.models.base import Base, SeeChangeBase, UUIDMixin, HasProvenance, PGDB
+from seechange.models.provenance import Provenance
 
 
 class RefSet(Base, UUIDMixin, HasProvenance):

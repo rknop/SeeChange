@@ -14,7 +14,7 @@ import numpy as np
 
 from astropy.time import Time
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 # **********************************************************************
@@ -27,27 +27,6 @@ class NoValue:
 
 
 NotDefined = NoValue()
-
-
-# **********************************************************************
-
-class DatabaseCorruptionError( RuntimeError ):
-    def __init__( self, table, nrows=None, params=None, shouldnothappen=True ):
-        if nrows is None:
-            msg = f"Database corruption error in table {table}"
-            if params is not None:
-                msg += f"with {params}"
-        else:
-            msg = f"Database corrpution error: {table} has {nrows} rows"
-            if params is not None:
-                if isinstance( params, ( uuid.UUID, str ) ):
-                    msg += f" with id {params}"
-                else:
-                    msg += f" for {params}"
-            if shouldnothappen:
-                msg += "; this should never happen."
-        
-        super().__init__( msg )
 
 
 # **********************************************************************

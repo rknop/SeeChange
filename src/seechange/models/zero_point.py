@@ -8,8 +8,8 @@ from sqlalchemy.dialects.postgresql import UUID as sqlUUID
 from sqlalchemy.schema import UniqueConstraint
 from sqlalchemy.ext.declarative import declared_attr
 
-from models.base import Base, UUIDMixin, HasProvenance, HasBitFlagBadness, SeeChangeBase, PGDB
-from models.enums_and_bitflags import catalog_match_badness_inverse
+from seechange.models.base import Base, UUIDMixin, HasProvenance, HasBitFlagBadness, SeeChangeBase, PGDB
+from seechange.models.enums_and_bitflags import catalog_match_badness_inverse
 
 # many-to-many link of the zeropoints of coadded images to images that went into the coadd
 image_coadd_component_table = sa.Table(

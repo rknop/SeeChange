@@ -10,11 +10,11 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from astropy.time import Time
 from astropy.io import fits
 
-from util.config import Config
-from util.fits import read_fits_image
-from util.radec import parse_ra_hms_to_deg, parse_dec_dms_to_deg
+from seechange.util.config import Config
+from seechange.util.fits import read_fits_image
+from seechange.util.radec import parse_ra_hms_to_deg, parse_dec_dms_to_deg
 
-from models.base import (
+from seechange.models.base import (
     PGDB,
     Base,
     SeeChangeBase,
@@ -24,9 +24,9 @@ from models.base import (
     SpatiallyIndexed,
     HasBitFlagBadnessButNoUpstream,
 )
-from models.instrument import Instrument
+from seechange/models.instrument import Instrument
 
-from models.enums_and_bitflags import (
+from seechange.models.enums_and_bitflags import (
     ImageFormatConverter,
     ImageTypeConverter,
 )

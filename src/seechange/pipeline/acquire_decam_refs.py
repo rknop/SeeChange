@@ -9,22 +9,22 @@ import logging
 
 from psycopg import sql
 
-from models.base import PGDB
-from models.instrument import Instrument
-from models.provenance import Provenance
-from models.image import Image  # noqa: F401
-from models.exposure import Exposure
+from seechange.models.base import PGDB
+from seechange.models.instrument import Instrument
+from seechange.models.provenance import Provenance
+from seechange.models.image import Image  # noqa: F401
+from seechange.models.exposure import Exposure
 
-from pipeline.data_store import DataStore
-from pipeline.top_level import Pipeline
-from pipeline.preprocessing import Preprocessor
-from pipeline.detection import Detector
-from pipeline.astro_cal import AstroCalibrator
-from pipeline.photo_cal import PhotCalibrator
-from pipeline.ref_maker import RefMaker
+from seechange.pipeline.data_store import DataStore
+from seechange.pipeline.top_level import Pipeline
+from seechange.pipeline.preprocessing import Preprocessor
+from seechange.pipeline.detection import Detector
+from seechange.pipeline.astro_cal import AstroCalibrator
+from seechange.pipeline.photo_cal import PhotCalibrator
+from seechange.pipeline.ref_maker import RefMaker
 
-from util.logger import SCLogger
-from util.config import Config
+from seechange.util.logger import SCLogger
+from seechange.util.config import Config
 
 
 class DECamRefFetcher:

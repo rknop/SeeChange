@@ -1,17 +1,17 @@
-from models.exposure import Exposure
-from models.image import Image
-from models.source_list import SourceList
-from models.background import Background
-from models.psf import PSF
-from models.world_coordinates import WorldCoordinates
-from models.zero_point import ZeroPoint
+from seechange.models.exposure import Exposure
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.models.background import Background
+from seechange.models.psf import PSF
+from seechange.models.world_coordinates import WorldCoordinates
+from seechange.models.zero_point import ZeroPoint
 
-from pipeline.pipeline import Pipeline, ParsPipeline
-from pipeline.split_exposure import ExposureSplitter
-from pipeline.preprocessing import Preprocessor
-from pipeline.detection import Detector
-from pipeline.astro_cal import AstroCalibrator
-from pipeline.photo_cal import PhotCalibrator
+from seechange.pipeline.pipeline import Pipeline, ParsPipeline
+from seechange.pipeline.split_exposure import ExposureSplitter
+from seechange.pipeline.preprocessing import Preprocessor
+from seechange.pipeline.detection import Detector
+from seechange.pipeline.astro_cal import AstroCalibrator
+from seechange.pipeline.photo_cal import PhotCalibrator
 
 
 # WARNING:

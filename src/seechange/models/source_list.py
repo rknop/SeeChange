@@ -15,15 +15,13 @@ from sqlalchemy.dialects.postgresql import ARRAY
 import astropy.table
 import matplotlib.pyplot as plt
 
-from models.base import Base, UUIDMixin, HasProvenance, FileOnDiskMixin, SeeChangeBase, HasBitFlagBadness, PGDB
-from models.image import Image
-from models.enums_and_bitflags import (
-    SourceListFormatConverter,
-    source_list_badness_inverse,
-)
-from util.util import ensure_file_does_not_exist, asUUID, validate_integers
-from util.logger import SCLogger
-import util.ldac
+from seechange.models.base import ( Base, UUIDMixin, HasProvenance, FileOnDiskMixin,
+                                    SeeChangeBase, HasBitFlagBadness, PGDB )
+from seechange.models.image import Image
+from seechange.models.enums_and_bitflags import SourceListFormatConverter, source_list_badness_inverse
+from seechange.util.util import ensure_file_does_not_exist, asUUID, validate_integers
+from seechange.util.logger import SCLogger
+import seechange.util.ldac
 
 
 class SourceList(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, HasBitFlagBadness):
@@ -763,7 +761,7 @@ class SourceList(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, HasBitFlagBadn
             self._data = data
 
         elif self.format == 'sextrfits':
-            info, tbl = util.ldac.get_table_from_ldac( filepath, frame=1, imghdr_as_header=True )
+            info, tbl = seechange.util.ldac.get_table_from_ldac( filepath, frame=1, imghdr_as_header=True )
             tbl = tbl.as_array()
             tbl = self._convert_from_sextractor_to_numpy( tbl )
 
@@ -881,7 +879,8 @@ class SourceList(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, HasBitFlagBadn
             np.save(fullname, self.data)
         elif self.format == 'sextrfits':
             data = self._convert_to_sextractor_for_saving( self.data )
-            util.ldac.save_table_as_ldac( astropy.table.Table(data), fullname, imghdr=self.info, overwrite=True )
+            seechange.util.ldac.save_table_as_ldac( astropy.table.Table(data), fullname,
+                                                    imghdr=self.info, overwrite=True )
         else:
             raise NotImplementedError( f"Don't know how to save source lists of type {self.format}" )
 

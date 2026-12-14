@@ -11,20 +11,20 @@ from psycopg import sql
 import astropy.time
 import astropy.wcs
 
-from pipeline.parameters import Parameters
-from pipeline.coaddition import CoaddPipeline
-from pipeline.data_store import DataStore, ProvenanceTree
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.coaddition import CoaddPipeline
+from seechange.pipeline.data_store import DataStore, ProvenanceTree
 
-from models.base import PGDB
-from models.enums_and_bitflags import ImageTypeConverter
-from models.provenance import Provenance
-from models.reference import Reference
-from models.image import Image
-from models.refset import RefSet
+from seechange.models.base import PGDB
+from seechange.models.enums_and_bitflags import ImageTypeConverter
+from seechange.models.provenance import Provenance
+from seechange.models.reference import Reference
+from seechange.models.image import Image
+from seechange.models.refset import RefSet
 
-from util.config import Config
-from util.logger import SCLogger
-from util.util import parse_dateobs, reconstruct_commandline, asUUID
+from seechange.util.config import Config
+from seechange.util.logger import SCLogger
+from seechange.util.util import parse_dateobs, reconstruct_commandline, asUUID
 
 
 class ParsRefMaker(Parameters):

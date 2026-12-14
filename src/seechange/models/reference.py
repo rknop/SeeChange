@@ -9,16 +9,16 @@ from sqlalchemy.dialects.postgresql import UUID as sqlUUID
 
 import astropy.time
 
-from models.base import Base, SeeChangeBase, HasBitFlagBadness, FourCorners, UUIDMixin, HasProvenance, PGDB
-from models.enums_and_bitflags import reference_badness_inverse
-from models.provenance import Provenance
-from models.image import Image
-from models.source_list import SourceList
-from models.psf import PSF
-from models.background import Background
-from models.world_coordinates import WorldCoordinates
-from models.zero_point import ZeroPoint
-from util.util import listify
+from seechange.models.base import Base, SeeChangeBase, HasBitFlagBadness, FourCorners, UUIDMixin, HasProvenance, PGDB
+from seechange.models.enums_and_bitflags import reference_badness_inverse
+from seechange.models.provenance import Provenance
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.models.psf import PSF
+from seechange.models.background import Background
+from seechange.models.world_coordinates import WorldCoordinates
+from seechange.models.zero_point import ZeroPoint
+from seechange.util.util import listify
 
 
 # It's a little bit excessive to have this table, since there is a 1:1

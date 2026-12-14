@@ -13,12 +13,12 @@ from sqlalchemy.schema import CheckConstraint
 
 from astropy.io import fits
 
-from models.base import Base, PGDB, SeeChangeBase, UUIDMixin, FileOnDiskMixin, HasBitFlagBadness
-from models.enums_and_bitflags import PSFFormatConverter, psf_badness_inverse
-from models.image import Image
-from models.source_list import SourceList
-from util.logger import SCLogger
-from util.util import asUUID, validate_integers
+from seechange.models.base import Base, PGDB, SeeChangeBase, UUIDMixin, FileOnDiskMixin, HasBitFlagBadness
+from seechange.models.enums_and_bitflags import PSFFormatConverter, psf_badness_inverse
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.util.logger import SCLogger
+from seechange.util.util import asUUID, validate_integers
 
 
 class PSF(Base, UUIDMixin, FileOnDiskMixin, HasBitFlagBadness):

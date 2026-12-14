@@ -7,12 +7,12 @@ from psycopg import sql
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID as sqlUUID
 
-from models.base import PGDB, Base, UUIDMixin, HasProvenance, SeeChangeBase
-from models.provenance import Provenance
-from models.instrument import Instrument
-from models.image import Image
-from models.datafile import DataFile
-from util.util import asUUID, DatabaseCorruptionError
+from seechange.models.base import PGDB, Base, UUIDMixin, HasProvenance, SeeChangeBase
+from seechange.models.provenance import Provenance
+from seechange.models.instrument import Instrument
+from seechange.models.image import Image
+from seechange.models.datafile import DataFile
+from seechange.util.util import asUUID, DatabaseCorruptionError
 
 
 calibset_datafile_or_image_id = sa.Table(

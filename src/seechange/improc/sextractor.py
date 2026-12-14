@@ -5,9 +5,9 @@ import subprocess
 import numpy as np
 from astropy.io import fits, votable
 
-from models.base import FileOnDiskMixin, CODE_ROOT
-from util.config import Config
-from util.logger import SCLogger
+from seechange.models.base import FileOnDiskMixin, CODE_ROOT
+from seechange.util.config import Config
+from seechange.util.logger import SCLogger
 
 
 def run_sextractor( imghdr, imagedata, weightdata, maskdata=None, outbase=None,

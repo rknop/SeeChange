@@ -18,16 +18,17 @@ from sqlalchemy.schema import UniqueConstraint
 from astropy.coordinates import SkyCoord
 import astropy.units
 
-from models.base import Base, PGDB, SeeChangeBase, PsycopgConnection, UUIDMixin, HasProvenance, SpatiallyIndexed
-from models.provenance import Provenance
-from models.image import Image
-from models.zero_point import ZeroPoint
-from models.measurements import Measurements, MeasurementSet
-from models.deepscore import DeepScore, DeepScoreSet
-from pipeline.catalog_tools import download_gaia_dr3
-from util.config import Config
-from util.logger import SCLogger
-from util.util import parse_dateobs, retry_with_sleep, asUUID, listify
+from seechange.models.base import ( Base, PGDB, SeeChangeBase, PsycopgConnection, UUIDMixin,
+                                    HasProvenance, SpatiallyIndexed )
+from seechange.models.provenance import Provenance
+from seechange.models.image import Image
+from seechange.models.zero_point import ZeroPoint
+from seechange.models.measurements import Measurements, MeasurementSet
+from seechange.models.deepscore import DeepScore, DeepScoreSet
+from seechange.pipeline.catalog_tools import download_gaia_dr3
+from seechange.util.config import Config
+from seechange.util.logger import SCLogger
+from seechange.util.util import parse_dateobs, retry_with_sleep, asUUID, listify
 
 object_name_max_used = sa.Table(
     'object_name_max_used',

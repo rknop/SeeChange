@@ -20,12 +20,12 @@ from astropy.time import Time
 from astropy.wcs import WCS
 from astropy.io import fits
 
-from util.util import parse_dateobs, listify, asUUID, validate_integers
-from util.fits import read_fits_image, save_fits_image_file
-from util.radec import parse_ra_hms_to_deg, parse_dec_dms_to_deg
-from util.logger import SCLogger
+from seechange.util.util import parse_dateobs, listify, asUUID, validate_integers
+from seechange.util.fits import read_fits_image, save_fits_image_file
+from seechange.util.radec import parse_ra_hms_to_deg, parse_dec_dms_to_deg
+from seechange.util.logger import SCLogger
 
-from models.base import (
+from seechange.models.base import (
     Base,
     SeeChangeBase,
     PGDB,
@@ -36,10 +36,10 @@ from models.base import (
     FourCorners,
     HasBitFlagBadness,
 )
-from models.provenance import Provenance
-from models.exposure import Exposure
-from models.instrument import Instrument
-from models.enums_and_bitflags import (
+from seechange.models.provenance import Provenance
+from seechange.models.exposure import Exposure
+from seechange.models.instrument import Instrument
+from seechange.models.enums_and_bitflags import (
     ImageFormatConverter,
     ImageTypeConverter,
     string_to_bitflag,
@@ -49,7 +49,7 @@ from models.enums_and_bitflags import (
     image_badness_inverse,
 )
 
-import util.config as config
+import seechange.util.config as config
 
 
 # one-to-one (sorta) link of trimmed images to their parent(s)

@@ -9,11 +9,11 @@ import torch
 
 import RBbot_inference
 
-from models.deepscore import DeepScore, DeepScoreSet
-from models.enums_and_bitflags import DeepscoreAlgorithmConverter
+from seechange.models.deepscore import DeepScore, DeepScoreSet
+from seechange.models.enums_and_bitflags import DeepscoreAlgorithmConverter
 
-from util.config import Config
-from util.logger import SCLogger
+from seechange.util.config import Config
+from seechange.util.logger import SCLogger
 
 # Make sure that pytorch doesn't try to run lots of threads.
 # Run this at module import to make sure it always happens.

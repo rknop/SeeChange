@@ -1,7 +1,7 @@
 import re
 import numpy as np
 
-from models.instrument import Instrument, InstrumentOrientation, SensorSection
+from seechange.models.instrument import Instrument, InstrumentOrientation, SensorSection
 
 
 class PTF(Instrument):

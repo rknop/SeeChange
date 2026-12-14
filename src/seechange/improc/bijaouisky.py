@@ -12,7 +12,7 @@ from numpy.polynomial.chebyshev import chebval2d
 
 from astropy.io import fits
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 # NOTE: in the functions below, "adu" is used as a synonym for I.

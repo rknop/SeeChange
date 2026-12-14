@@ -1,5 +1,5 @@
-from util.config import Config
-from util.rkauth_client import rkAuthClient
+from seechange.util.config import Config
+from seechange.util.rkauth_client import rkAuthClient
 
 
 class ConductorConnector(rkAuthClient):

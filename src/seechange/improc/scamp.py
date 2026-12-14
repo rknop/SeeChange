@@ -8,10 +8,10 @@ import numpy as np
 import astropy.io
 from astropy.wcs import WCS
 
-from models.base import FileOnDiskMixin
-from util import ldac
-from util.logger import SCLogger
-from util.exceptions import SubprocessFailure, BadMatchException
+from seechange.models.base import FileOnDiskMixin
+from seechange.util import ldac
+from seechange.util.logger import SCLogger
+from seechange.util.exceptions import SubprocessFailure, BadMatchException
 
 
 def solve_wcs_scamp( sources, catalog, crossid_radius=2.,

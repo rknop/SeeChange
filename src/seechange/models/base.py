@@ -45,11 +45,11 @@ from models.enums_and_bitflags import (
     bitflag_to_string,
 )
 
-import util.config as config
-from util.archive import Archive
-from util.logger import SCLogger
-from util.radec import radec_to_gal_ecl
-from util.util import asUUID, NumpyAndUUIDJsonEncoder, listify, retry_with_sleep
+import seechange.util.config as config
+from seechange.util.archive import Archive
+from seechange.util.logger import SCLogger
+from seechange.util.radec import radec_to_gal_ecl
+from seechange.util.util import asUUID, NumpyAndUUIDJsonEncoder, listify, retry_with_sleep
 
 # Postgres adapters to allow insertion of some numpy types
 # ...let's see if we can get by without these in psycopg3

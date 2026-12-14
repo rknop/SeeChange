@@ -4,8 +4,8 @@ import types
 import copy
 import yaml
 
-from util.logger import SCLogger
-from util.util import NoValue
+from seechange.util.logger import SCLogger
+from seechange.util.util import NoValue
 
 
 class Config:

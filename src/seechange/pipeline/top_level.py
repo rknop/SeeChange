@@ -2,24 +2,24 @@ import datetime
 import time
 import warnings
 
-from pipeline.parameters import Parameters
-# from pipeline.data_store import DataStore
-from pipeline.preprocessing import Preprocessor
-from pipeline.astro_cal import AstroCalibrator
-from pipeline.photo_cal import PhotCalibrator
-from pipeline.subtraction import Subtractor
-from pipeline.detection import Detector
-from pipeline.cutting import Cutter
-from pipeline.measuring import Measurer
-from pipeline.scoring import Scorer
-from pipeline.alerting import Alerting
-from pipeline.fakeinjection import FakeInjector
+from seechange.pipeline.parameters import Parameters
+# from seechange.pipeline.data_store import DataStore
+from seechange.pipeline.preprocessing import Preprocessor
+from seechange.pipeline.astro_cal import AstroCalibrator
+from seechange.pipeline.photo_cal import PhotCalibrator
+from seechange.pipeline.subtraction import Subtractor
+from seechange.pipeline.detection import Detector
+from seechange.pipeline.cutting import Cutter
+from seechange.pipeline.measuring import Measurer
+from seechange.pipeline.scoring import Scorer
+from seechange.pipeline.alerting import Alerting
+from seechange.pipeline.fakeinjection import FakeInjector
 
-from models.exposure import Exposure
-from models.report import Report
+from seechange.models.exposure import Exposure
+from seechange.models.report import Report
 
-from util.config import Config
-from util.logger import SCLogger
+from seechange.util.config import Config
+from seechange.util.logger import SCLogger
 
 # describes the pipeline objects that are used to produce each step of the pipeline
 # if multiple objects are used in one step, replace the string with a sub-dictionary,

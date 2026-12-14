@@ -17,13 +17,13 @@ from astropy.io import fits
 import astropy.units as u
 from astropy.coordinates import SkyCoord, Distance
 
-from models.base import Base, PGDB, UUIDMixin, PsycopgConnection
-from models.provenance import Provenance
-from models.enums_and_bitflags import CalibratorSetTypeConverter, CalibratorTypeConverter, FlatTypeConverter
+from seechange.models.base import Base, PGDB, UUIDMixin, PsycopgConnection
+from seechange.models.provenance import Provenance
+from seechange.models.enums_and_bitflags import CalibratorSetTypeConverter, CalibratorTypeConverter, FlatTypeConverter
 
-from pipeline.catalog_tools import Bandpass
-from util.fits import read_fits_image
-from util.logger import SCLogger
+from seechange.pipeline.catalog_tools import Bandpass
+from seechange.util.fits import read_fits_image
+from seechange.util.logger import SCLogger
 
 
 # Orientations for those instruments that have a permanent orientation square to the sky

@@ -6,13 +6,13 @@ import numpy as np
 import astropy.time
 import psycopg.errors
 
-from models.provenance import Provenance
-from models.object import Object, ObjectPosition
-from models.base import PGDB
-from pipeline.parameters import Parameters
+from seechange.models.provenance import Provenance
+from seechange.models.object import Object, ObjectPosition
+from seechange.models.base import PGDB
+from seechange.pipeline.parameters import Parameters
 
-from util.logger import SCLogger
-from util.util import DatabaseCorruptionError
+from seechange.util.logger import SCLogger
+from seechange.util.util import DatabaseCorruptionError
 
 
 class ParsPositioner(Parameters):

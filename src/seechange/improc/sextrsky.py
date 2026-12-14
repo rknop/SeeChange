@@ -6,7 +6,7 @@ from scipy.signal import medfilt2d
 from scipy.interpolate import RectBivariateSpline
 from astropy.io import fits
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 def single_sextrsky( imagedata, maskdata=None, sigcut=3 ):

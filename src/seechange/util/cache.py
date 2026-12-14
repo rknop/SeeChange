@@ -11,9 +11,9 @@ import hashlib
 
 import sqlalchemy as sa
 
-from models.base import FileOnDiskMixin
-from util.logger import SCLogger
-from util.util import NumpyAndUUIDJsonEncoder, asUUID
+from seechange.models.base import FileOnDiskMixin
+from seechange.util.logger import SCLogger
+from seechange.util.util import NumpyAndUUIDJsonEncoder, asUUID
 
 
 def copy_to_cache(FoD, cache_dir, filepath=None, dont_actually_copy_just_return_json_filepath=False ):

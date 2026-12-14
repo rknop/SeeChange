@@ -18,18 +18,18 @@ from psycopg import sql
 from astropy.io import fits
 import astropy.time
 
-from models.base import PGDB
-from models.provenance import Provenance, ProvenanceTag
-from models.instrument import Instrument
-from models.calibratorfile import CalibratorFile
-from models.enums_and_bitflags import ImageTypeConverter
-from models.exposure import Exposure
-from models.image import Image
-from pipeline.parameters import Parameters
-from util.logger import SCLogger
-from util.config import Config
+from seechange.models.base import PGDB
+from seechange.models.provenance import Provenance, ProvenanceTag
+from seechange.models.instrument import Instrument
+from seechange.models.calibratorfile import CalibratorFile
+from seechange.models.enums_and_bitflags import ImageTypeConverter
+from seechange.models.exposure import Exposure
+from seechange.models.image import Image
+from seechange.pipeline.parameters import Parameters
+from seechange.util.logger import SCLogger
+from seechange.util.config import Config
+from seechange.util.util import listify
 import util.fits
-import util.util
 
 
 # THOUGHT REQUIRED
@@ -673,7 +673,7 @@ class FlatBuilder:
                 spaces = re.compile( r'^\s*$' )
                 self.files = [ f for f in self.files if ( not spaces.search(f) ) and ( f[0] != '#' ) ]
         else:
-            self.files = util.util.listify( self.pars.images )
+            self.files = listify( self.pars.images )
 
         if len(self.files) < self.pars.nmin:
             if i_know_what_im_doing:
@@ -1174,19 +1174,19 @@ class FlatBuilder:
             if outfile is not None:
                 fname = f'{outfile}{f"_{section_id}" if section_id is not None else ""}.fits.fz'
                 SCLogger.info( f"Writing combined image to to {fname}..." )
-                util.fits.write_compressed_fits_fz( fname, results['comb'], header, overwrite=True )
+                seechange.util.fits.write_compressed_fits_fz( fname, results['comb'], header, overwrite=True )
                 SCLogger.info( "...written." )
 
             if outmask is not None:
                 fname = f'{outmask}{f"_{section_id}" if section_id is not None else ""}.fits.fz'
                 SCLogger.info( f"Writing mask to {fname}..." )
-                util.fits.write_compressed_fits_fz( fname, results['comb_mask'], header, overwrite=True )
+                seechange.util.fits.write_compressed_fits_fz( fname, results['comb_mask'], header, overwrite=True )
                 SCLogger.info( "...written." )
 
             if nmad is not None:
                 fname = f'{nmad}{f"_{section_id}" if section_id is not None else ""}.fits.fz'
                 SCLogger.info( f"Writing nmad to {fname}..." )
-                util.fits.write_compressed_fits_fz( fname, results['nmad'], header, overwrite=True )
+                seechange.util.fits.write_compressed_fits_fz( fname, results['nmad'], header, overwrite=True )
                 SCLogger.info( "...written." )
 
 

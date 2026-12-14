@@ -5,15 +5,15 @@ import astropy.time
 
 from improc.photometry import photometry_and_diagnostics
 
-from models.cutouts import Cutouts
-from models.measurements import MeasurementSet
-from models.object import Object
+from seechange.models.cutouts import Cutouts
+from seechange.models.measurements import MeasurementSet
+from seechange.models.object import Object
 
-from pipeline.parameters import Parameters
-# from pipeline.data_store import DataStore
-from pipeline.catalog_tools import fetch_gaia_dr3_excerpt
+from seechange.pipeline.parameters import Parameters
+# from seechange.pipeline.data_store import DataStore
+from seechange.pipeline.catalog_tools import fetch_gaia_dr3_excerpt
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 class ParsMeasurer(Parameters):

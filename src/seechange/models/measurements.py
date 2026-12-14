@@ -9,19 +9,19 @@ from sqlalchemy.schema import UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.declarative import declared_attr
 
-from models.base import ( Base,
-                          SeeChangeBase,
-                          UUIDMixin,
-                          HasProvenance,
-                          SpatiallyIndexed,
-                          HasBitFlagBadness,
-                          PGDB )
-from models.cutouts import Cutouts
-from models.image import Image
-from models.source_list import SourceList
-from models.zero_point import ZeroPoint
-from models.reference import image_subtraction_components
-from models.enums_and_bitflags import measurements_badness_inverse
+from seechange.models.base import ( Base,
+                                    SeeChangeBase,
+                                    UUIDMixin,
+                                    HasProvenance,
+                                    SpatiallyIndexed,
+                                    HasBitFlagBadness,
+                                    PGDB )
+from seechange.models.cutouts import Cutouts
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.models.zero_point import ZeroPoint
+from seechange.models.reference import image_subtraction_components
+from seechange.models.enums_and_bitflags import measurements_badness_inverse
 
 # from util.logger import SCLogger
 

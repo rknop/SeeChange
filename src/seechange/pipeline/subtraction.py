@@ -12,25 +12,25 @@ from astropy.io import fits
 import astropy.coordinates
 import astropy.units as units
 
-from pipeline.parameters import Parameters
-# from pipeline.data_store import DataStore
+from seechange.pipeline.parameters import Parameters
+# from seechange.pipeline.data_store import DataStore
 
-from models.base import FileOnDiskMixin, PGDB
-from models.image import Image
-from models.source_list import SourceList
-from models.psf import PSF
-from models.background import Background
-from models.zero_point import ZeroPoint
-from models.refset import RefSet
+from seechange.models.base import FileOnDiskMixin, PGDB
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.models.psf import PSF
+from seechange.models.background import Background
+from seechange.models.zero_point import ZeroPoint
+from seechange.models.refset import RefSet
 
-from improc.zogy import zogy_subtract, zogy_add_weights_flags
-from improc.inpainting import Inpainter
-from improc.alignment import ImageAligner
-from improc.tools import sigma_clipping
+from seechange.improc.zogy import zogy_subtract, zogy_add_weights_flags
+from seechange.improc.inpainting import Inpainter
+from seechange.improc.alignment import ImageAligner
+from seechange.improc.tools import sigma_clipping
 
-from util.fits import save_fits_image_file
-from util.logger import SCLogger
-from util.exceptions import SubprocessFailure
+from seechange.util.fits import save_fits_image_file
+from seechange.util.logger import SCLogger
+from seechange.util.exceptions import SubprocessFailure
 
 
 class ParsSubtractor(Parameters):

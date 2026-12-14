@@ -4,15 +4,15 @@ import uuid
 import numpy as np
 from psycopg import sql
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
-from models.provenance import Provenance
-from models.fakeset import FakeSet, FakeAnalysis
-from models.base import PGDB
-from models.image import Image
+from seechange.models.provenance import Provenance
+from seechange.models.fakeset import FakeSet, FakeAnalysis
+from seechange.models.base import PGDB
+from seechange.models.image import Image
 
-from pipeline.parameters import Parameters
-# from pipeline.data_store import DataStore, ProvenanceTree
+from seechange.pipeline.parameters import Parameters
+# from seechange.pipeline.data_store import DataStore, ProvenanceTree
 
 
 class ParsFakeInjector(Parameters):

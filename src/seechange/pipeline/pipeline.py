@@ -6,13 +6,13 @@ import itertools
 
 from psycopg import sql
 
-from models.base import PGDB, UUIDMixin, HasProvenance
-from models.provenance import ProvenanceTag, Provenance, CodeVersion
-from util.util import NotDefined, NoValue
-from util.logger import SCLogger
+from seechange.models.base import PGDB, UUIDMixin, HasProvenance
+from seechange.models.provenance import ProvenanceTag, Provenance, CodeVersion
+from seechange.util.util import NotDefined, NoValue
+from seechange.util.logger import SCLogger
 
-from pipeline.parameters import Parameters
-from pipeline.processobject import ProcessObject
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.processobject import ProcessObject
 
 
 class ParsPipeline( Parameters ):

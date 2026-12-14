@@ -16,10 +16,10 @@ from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.schema import UniqueConstraint
 
-from models.base import Base, UUIDMixin, PsycopgConnection
-from models.enums_and_bitflags import CalibratorTypeConverter, CalibratorSetTypeConverter, FlatTypeConverter
+from seechange.models.base import Base, UUIDMixin, PsycopgConnection
+from seechange.models.enums_and_bitflags import CalibratorTypeConverter, CalibratorSetTypeConverter, FlatTypeConverter
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 class CalibratorFile(Base, UUIDMixin):

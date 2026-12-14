@@ -14,14 +14,14 @@ from astropy.wcs import WCS
 from astropy.io import fits
 from astropy.wcs import utils
 
-from models.base import ( Base, SeeChangeBase, PGDB, HasProvenance,
-                          UUIDMixin, HasBitFlagBadness, FileOnDiskMixin, SpatiallyIndexed, FourCornersWithGood )
-from models.enums_and_bitflags import catalog_match_badness_inverse
-from models.image import Image
-from models.source_list import SourceList
-from improc.tools import strip_wcs_keywords
-from util.logger import SCLogger
-from util.util import validate_integers
+from seechange.models.base import ( Base, SeeChangeBase, PGDB, HasProvenance, UUIDMixin, HasBitFlagBadness,
+                                    FileOnDiskMixin, SpatiallyIndexed, FourCornersWithGood )
+from seechange.models.enums_and_bitflags import catalog_match_badness_inverse
+from seechange.models.image import Image
+from seechange.models.source_list import SourceList
+from seechange.improc.tools import strip_wcs_keywords
+from seechange.util.logger import SCLogger
+from seechange.util.util import validate_integers
 
 
 class WorldCoordinates(Base, UUIDMixin, HasProvenance, FileOnDiskMixin, HasBitFlagBadness,

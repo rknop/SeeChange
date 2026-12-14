@@ -12,16 +12,16 @@ from astropy.table import Table
 
 import improc.scamp
 
-from util.exceptions import CatalogNotFoundError, SubprocessFailure, BadMatchException
-from util.logger import SCLogger
+from seechange.util.exceptions import CatalogNotFoundError, SubprocessFailure, BadMatchException
+from seechange.util.logger import SCLogger
 
-from models.world_coordinates import WorldCoordinates
-from models.base import FileOnDiskMixin
+from seechange.models.world_coordinates import WorldCoordinates
+from seechange.models.base import FileOnDiskMixin
 
-from pipeline.parameters import Parameters
-from pipeline.processobject import ProcessObject
-# from pipeline.data_store import DataStore
-from pipeline.catalog_tools import fetch_gaia_dr3_excerpt
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.processobject import ProcessObject
+# from seechange.pipeline.data_store import DataStore
+from seechange.pipeline.catalog_tools import fetch_gaia_dr3_excerpt
 
 
 class ParsAstroCalibrator(Parameters):

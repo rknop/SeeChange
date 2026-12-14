@@ -11,18 +11,17 @@ from sqlalchemy.schema import UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.declarative import declared_attr
 
-from util.logger import SCLogger
-from util.util import parse_dateobs, listify, asUUID
+from seechange.util.logger import SCLogger
+from seechange.util.util import parse_dateobs, listify, asUUID
 
-from improc.tools import make_cutouts
+from seechange.improc.tools import make_cutouts
 
-from models.base import PGDB, Base, SeeChangeBase, UUIDMixin, HasProvenance, HasBitFlagBadness
-from models.provenance import Provenance
-import models.object # OMG why did we name one of our classes Object????
-from models.object import ObjectPosition
-from models.image import Image
-from models.background import Background
-from models.enums_and_bitflags import measurements_badness_inverse
+from seechange.models.base import PGDB, Base, SeeChangeBase, UUIDMixin, HasProvenance, HasBitFlagBadness
+from seechange.models.provenance import Provenance
+from seechange.models.object import ObjectPosition, Object
+from seechange.models.image import Image
+from seechange.models.background import Background
+from seechange.models.enums_and_bitflags import measurements_badness_inverse
 
 
 class DiaForcedPhot( Base, UUIDMixin, HasProvenance, HasBitFlagBadness ):
@@ -139,7 +138,7 @@ class DiaForcedPhot( Base, UUIDMixin, HasProvenance, HasBitFlagBadness ):
         return measurements_badness_inverse
 
     def get_upstream_ids( self, pgdb=None ):
-        upstrs = [ ( models.object.Object, self.object_id ),
+        upstrs = [ ( Object, self.object_id ),
                    ( Image, self.subtraction_id ) ]
         if self.object_position_id is not None:
             upstrs.append( [ ( ObjectPosition, self.object_position_id ) ] )
@@ -423,12 +422,12 @@ class DiaForcedPhot( Base, UUIDMixin, HasProvenance, HasBitFlagBadness ):
 
         with PGDB( pgdb ) as pgdb:
             prov = Provenance.get( prov, must_exist=True, pgdb=pgdb )
-            if not isinstance( obj, models.object.Object ):
+            if not isinstance( obj, Object ):
                 try:
                     obj = asUUID( obj )
-                    objobj = models.object.Object.get_by_id( obj, pgdb=pgdb )
+                    objobj = Object.get_by_id( obj, pgdb=pgdb )
                 except Exception:
-                    objobj = models.object.Object.get_by_field_value( 'name', obj )
+                    objobj = Object.get_by_field_value( 'name', obj )
                     objobj = None if len(objobj) == 0 else objobj[0]
                 if objobj is None:
                     raise RuntimeError( f"Failed to find object {obj}" )

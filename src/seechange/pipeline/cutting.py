@@ -1,15 +1,15 @@
 import time
 
-from improc.tools import make_cutouts
+from seechange.improc.tools import make_cutouts
 
-from models.image import Image  # noqa: F401
-from models.source_list import SourceList
-from models.cutouts import Cutouts
+from seechange.models.image import Image  # noqa: F401
+from seechange.models.source_list import SourceList
+from seechange.models.cutouts import Cutouts
 
-from pipeline.parameters import Parameters
-# from pipeline.data_store import DataStore
+from seechange.pipeline.parameters import Parameters
+# from seechange.pipeline.data_store import DataStore
 
-from util.logger import SCLogger
+from seechange.util.logger import SCLogger
 
 
 class ParsCutter(Parameters):

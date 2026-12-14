@@ -13,22 +13,22 @@ import sep
 
 from astropy.io import fits, votable
 
-from util.logger import SCLogger
-from util.config import Config
+from seechange.util.logger import SCLogger
+from seechange.util.config import Config
 
-from pipeline.parameters import Parameters
-from pipeline.processobject import ProcessObject
-# from pipeline.data_store import DataStore
-from pipeline.backgrounding import Backgrounder
+from seechange.pipeline.parameters import Parameters
+from seechange.pipeline.processobject import ProcessObject
+# from seechange.pipeline.data_store import DataStore
+from seechange.pipeline.backgrounding import Backgrounder
 
-from models.base import FileOnDiskMixin
-from models.provenance import CodeVersion
-from models.image import Image  # noqa: F401
-from models.source_list import SourceList
-from models.psf import PSFExPSF
+from seechange.models.base import FileOnDiskMixin
+from seechange.models.provenance import CodeVersion
+from seechange.models.image import Image  # noqa: F401
+from seechange.models.source_list import SourceList
+from seechange.models.psf import PSFExPSF
 
-from improc.sextractor import run_sextractor
-from improc.tools import sigma_clipping
+from seechange.improc.sextractor import run_sextractor
+from seechange.improc.tools import sigma_clipping
 
 
 class ParsDetector(Parameters):

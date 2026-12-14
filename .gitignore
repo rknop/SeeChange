@@ -16,6 +16,9 @@ tests/temp_data
 tests/test_filestore
 tests/test_tempdata
 
+# OMG the cache
+tests/cache
+
 # docs build directory
 docs/_build
 
