@@ -1,17 +1,19 @@
-import os
-import time
-import math
-import types
-import hashlib
-import pathlib
-import json
+import collections.abc
 import datetime
-import uuid
-import socket
-import threading
 import functools
+import hashlib
+import json
 import logging
+import math
+import os
+import pathlib
+import socket
 import textwrap
+import threading
+import time
+import types
+import uuid
+
 from uuid import UUID
 from contextlib import contextmanager
 
@@ -25,7 +27,9 @@ from astropy.coordinates import SkyCoord
 import psycopg
 from psycopg import sql
 
-from rkwebutil.notanorm install DBBase
+import rkwebutil.notanorm
+from rkwebutil.notanorm import DBBase
+from rkwebutil.rkwebutil import isseq
 
 from models.enums_and_bitflags import (
     data_badness_dict,
@@ -138,8 +142,7 @@ def _get_psycopg_params():
 
         # psycopg docs seems to suggest that the client_encoding parameter isn't necessary,
         #   but empirically it is.
-        _psycopg_params = { 'engine': cfg.value('db.engine'),
-                            'host': cfg.value('db.host'),
+        _psycopg_params = { 'host': cfg.value('db.host'),
                             'port': cfg.value('db.port'),
                             'dbname': cfg.value('db.database'),
                             'user': cfg.value('db.user'),
@@ -342,21 +345,10 @@ def _get_psycopg_params():
 #             conn.close()
 
 
-class PGDBTimings:
-    def __init__( self ):
-        self.reset()
+class PGDB( rkwebutil.notanorm.PGDB ):
+    """A class that encapsulates a psycopg connection to a PostgreSQL database.
 
-    def reset( self ):
-        self.last_query_time = None
-        self.last_commit_time = None
-        self.last_fetch_time = None
-        self.tot_query_time = 0.
-        self.tot_commit_time = 0.
-        self.tot_fetch_time = 0.
-
-
-class PGDB:
-    """A class that encapsulates a psycopg connection to the databsae.
+    cf: rkwebutil.notanorm.PGDB, of which this is a thin subclass.
 
     Use this in a context manager:
 
@@ -376,327 +368,162 @@ class PGDB:
     where you already have an open connection; pass the PGDB object to
     the function, have the function use that in the constructor.
 
-    Send queries using DBCon.execute() and DBCon.execute_nofetch()
+    Send queries using dbcon.execute() and dbcon.execute_nofetch()
 
     If for some reason you need access to the underlying cursor, you can
-    get it from the cursor property.
+    get it from the cursor property of the PGDB object.
 
     """
+    
+    _pgdb_initialized = False
+    
+    def __init__( self, *args, **kwargs ):
+        """Same as rkwebutil.notanorm.PGDB, only it reads some default values from config."""
 
-    _sleept = None
-    _sleepmin = None
-    _sleepfac = None
-    _sleepfuzz = None
-    _sleepmax = None
-
-    def __init__( self, con=None, dictcursor=False,
-                  sleept=0.25, sleepmin=0.125, sleepfac=2, sleepfuzz=0.1, sleepmax=4.0
-                 ):
-        """Instantiate.
-
-        If you use this, either use it in a with block that doesn't last
-        too long, or call close(), and soon.
-
-        It will use the connection it is passed, or, if not, make a new
-        connection and hold on to it.  It will relinquish the connection
-        when you call the object's close method.  (This may or may not
-        actually close the connection to the database, based on how the
-        class was instantiated.)  Better, use this inside a context
-        manager; then the connection is relinquished when the connection
-        is released.  Example:
-
-           with PGDB( oldconnection ) as pgdb:
-               # do things
-
-        Where oldconnection can be, ideally, a PGDB, but can also be a
-        psycopg.Connection or a psycopg.Cursor.  The passed connection
-        will be wrapped by this PGDB, and will *not* be closed when the
-        with block (as whoever opened it and started this with block
-        will still be expecting it to be there).  If oldconnectoin is
-        None, then a new connection is made, and closed when the with
-        block ends.
-
-        In the event that you're opening a new connection, it will retry
-        the connection if it fails with a psycopg.OperationalError.
-        *Hopefully* this will work around temporary spates of there
-        being too many connections to the database.  (If everybody is
-        obeying the request to not hold database connections open too
-        long.)  If you don't want it to do this, pass the optional
-        parameter maxsleep=0. to the constructor.
-
-        Parameters
-        ----------
-          con : psycopg.Connection, psycopg.Cursor, PGDB, or None
-            If None (the default), will make a new connection, and will
-            roll back and close it when done.  If not None, then will
-            instead wrap this connection; when close() is called, or
-            when the context manager that created this object ends, will
-            roll back and close the connection.  However, if con is not
-            None, then the assumption is that somebody else is managing
-            the connection, so will not rollback or close.
-
-          dictcursor : bool, default False
-            If True, then the cursor uses psycopg.rows.dict_row as its
-            row factory.  execite() will return a list of dictionaries,
-            with each element of the list being one row of the result.
-            If False, then execute returns two lists: a list of tuples
-            (the rows) and a list of strings (the column names).
-
-          sleept, sleepmin, sleepfac, sleepfuzz, sleepmax : passed to util.util.retry_with_sleep
-            If it needs to make a new connection to the database, and
-            the connection fails because of a psycopg.OperationalError,
-            it will retry, configured by these values.  They default to
-            values from config.db.*.
-
-        """
-
-        made_a_new_PGDB = True
-        if con is not None:
-            if isinstance( con, PGDB ):
-                self.con = con.con
-                self.timings = con.timings
-                self.echoqueries = con.echoqueries
-                self.alwaysexplain = con.alwaysexplain
-                self.alwaysanalyze = con.alwaysanalyze
-                made_a_new_PGDB = False
-            elif isinstance( con, psycopg.Connection ):
-                self.con = con
-            elif isinstance( con, psycopg.Cursor ):
-                self.con = con.connection
-            else:
-                raise TypeError( f"con must be None, a PGDB, a psycopg.Connection, or a psycopg.Cursor, "
-                                 f"not a {type(con)}" )
-            self._con_is_mine = False
-        else:
-            params = _get_psycopg_params().copy()
-            del params['engine']
-            connector = functools.partial( psycopg.connect, **params )
-            if PGDB._sleept is None:
-                cfg = config.Config.get()
-                PGDB._sleept = cfg.value( 'db.sleept' )
-                PGDB._sleepmin = cfg.value( 'db.sleepmin' )
-                PGDB._sleepfac = cfg.value( 'db.sleepfac' )
-                PGDB._sleepfuzz = cfg.value( 'db.sleepfuzz' )
-                PGDB._sleepmax = cfg.value( 'db.sleepmax' )
-            sleept = sleept if sleept is not None else PGDB._sleept
-            sleepmin = sleepmin if sleepmin is not None else PGDB._sleepmin
-            sleepfac = sleepfac if sleepfac is not None else PGDB._sleepfac
-            sleepfuzz = sleepfuzz if sleepfuzz is not None else PGDB._sleepfuzz
-            sleepmax = sleepmax if sleepmax is not None else PGDB._sleepmax
-            self.con = retry_with_sleep( connector, sleepmin=sleepmin, sleept=sleept, sleepfac=sleepfac,
-                                         sleepfuzz=sleepfuzz, sleepmax=sleepmax,
-                                         failmessage=f"to connect to database {params['dbname']} on {params['host']}",
-                                         accept_exceptions=psycopg.OperationalError )
-            self._con_is_mine = True
-
-        if made_a_new_PGDB:
-            self.timings = PGDBTimings()
+        if not PGDB._pgdb_initialized:
             cfg = config.Config.get()
-            self.echoqueries = cfg.value( 'db.echoqueries' )
-            self.alwaysexplain = cfg.value( 'db.alwaysexplain' )
-            self.alwaysanalyze = cfg.value( 'db.alwaysanalyze' )
+            if any( cfg.value(x, None) is None for x in ('db.host', 'db.dbname', 'db.user') ):
+                raise RuntimeError( "Must specify all of db.host, db.dbname, and db.user in config" )
+            kwargs = { 'host': cfg.value( 'db.host' ),
+                       'dbname': cfg.value( 'db.dbname' ),
+                       'user': cfg.value( 'db.user' ),
+                       'port': cfg.vaue( 'db.port', 5432 ),
+                       'client_encoding': cfg.value( 'db.client_encoding', 'UTF8' )
+                      }
+            
+            kwargs['password'] = cfg.value( 'db.password', None )
+            if kwargs['password'] is None:
+                if cfg.value( 'db.password_file', None ) is None:
+                    raise RuntimeError( "Must specify either db.password or db.password_file in config" )
+                with open( cfg.value( 'db.password_file' ) ) as ifp:
+                    kwargs['password'] = ifp.readline().strip()
 
-        self.dictcursor = dictcursor
-        self.remake_cursor()
+            rkwebutil.notanorm.PGDB.set_connection_info( **kwargs )
+
+            rkwebutil.notanorm.PGDB._sleept = cfg.value( 'db.sleept', rkwebutil.notanorm.PGDB._sleept )
+            rkwebutil.notanorm.PGDB._sleepmin = cfg.value( 'db.sleepmin', rkwebutil.notanorm.PGDB._sleepmin )
+            rkwebutil.notanorm.PGDB._sleepfac = cfg.value( 'db.sleepfac', rkwebutil.notanorm.PGDB._sleepfac )
+            rkwebutil.notanorm.PGDB._sleepfuzz = cfg.value( 'db.sleepfuzz', rkwebutil.notanorm.PGDB._sleepfuzz )
+            rkwebutil.notanorm.PGDB._sleepmax = cfg.value( 'db.sleepmax', rkwebutil.notanorm.PGDB._sleepmax )
+            rkwebutil.notanorm.PGDB._echoqueries = cfg.value( 'db.echoqueries', rkwebutil.notanorm.PGDB._echoqueries )
+            rkwebutil.notanorm.PGDB._alwaysexplain = dfg.value( 'db.alwaysexplain',
+                                                                rkwebutil.notanorm.PGDB._alwaysexplain )
+            rkwebutil.notanorm.PGDB._alwaysanalyze = dfg.value( 'db.alwaysexplain',
+                                                                rkwebutil.notanorm.PGDB._alwaysanalyze )
+
+            PGDB._pgdb_initialized = True
+
+        super().__init__( *args, **kwargs )
+        
 
 
-    def __enter__( self ):
-        return self
+class SeeChangeBase( DBBase ):
+    # This is an abstract class, so even though it's a subclass of DBBase, we aren't
+    #   going to define the mandatory __tablename__ etc.
 
-    def __exit__( self, type, value, traceback ):
-        self.close()
+    def __init__( self, _vals=None, _cols=None, create_uuidify=True, _noconvert=True, _only_dbcols=False, **kwargs ):
+        """SeeChangeBase constructor, used when creating SeeChangeBase subclass objects.
 
-    def remake_cursor( self, dictcursor=None ):
-        """Recreate the cursor used for database communication.
+        (Never make a SeeChangeBase, only subclass objects.)
 
-        Parameters
-        ----------
-          dictcursor : bool, default None
-            If None, will make a cursor that returns dictionaries
-            (vs. tuples) for rows based on what was passed to the
-            dictcursor argument of the DBCon constructor.  If True,
-            makes a cursor that will cause execute() to return a list of
-            dictionaries.  If False, makes a cursor that will cause
-            execute() to return two lists; the first is a list of tuples
-            (the rows), the second is a list of strings (the column
-            names).
+        As with DBBase, you can create an object one of three ways:
+        
+            <class>.create( vals )
+               vals is a dictionary of properties to set in the new object
+
+            <class>.create( vals, cols )
+               Set properties in the new object from cols with values from vals.
+
+            <class>.create( **kwargs )
+               Set properties in the new object from **kwargs.  (Of
+               course, you can do prop1=val1, prop2=val2, ... in place
+               of **kwargs.)
+
+        Things will break if the database tables have columns named
+        _vals, _cols, create_uuidify, or _only_dbcols, _noconvert, so don't do that.
+        
+        if only_dbcols is True, it will be an exception if kwargs
+        includes anything that does not correspond to a database column.
+        If only_dbcols is False (default), kwargs can include anything,
+        and everything will be set as properties of the object.  (This
+        means that if you misspell database columns, it won't be
+        caught.)
+        
+        kwargs can include anything; they will all be set as properites
+        of the object, regardless of whether or not they correspond to
+        database tables.  However, if only_dbcols is True, then there will
+        be an 
+
+        _noconvert is passed directly to DBBase.__init__.  If True, it
+        means just set properites as they appear in kwargs.  If False,
+        it means run them through the pg_to_py converter.
+        
+        For most objects, it just calls the object constructor.  Some classes may subclass this
+        so that they can create objects of different classes based on what's passed.
 
         """
-        self.curcursorisdict = self.dictcursor if dictcursor is None else dictcursor
-        if self.curcursorisdict:
-            self.cursor = self.con.cursor( row_factory=psycopg.rows.dict_row )
+
+        givenkeys = set( kwargs.keys() )
+        dbkeys = set( self.tablemeta.keys() )
+        nondbkeys = givenkeys - dbkeys
+
+        if _vals is None:
+            if _cols is not None:
+                SCLogger.warning( "_vals is None, but _cols isn't; ignoring _cols" )
+            dbkwargs = { k: v for k, v in kwargs.items() if k in dbkeys }
+            kwargs = { k: v for k, v in kwargs.items() if k in nondbkeys }
         else:
-            self.cursor = self.con.cursor()
+            if _only_dbcols and ( len(kwargs) > 0 ):
+                raise ValueError( "Can't pass additional parameters with non-None _vals." )
+            elif _only_dbcols and ( givenkeys != nondbkeys ):
+                raise ValueError( f"Passed non-None _vals, but also passed column arguments "
+                                  f"{givenkeys - nondbkeys}" )
+            if isseq( _vals ):
+                if not isseq(_cols) or ( len(_cols) != len(_vals) ):
+                    raise ValueError( f"If _vals is a list, _cols must be a list of the same length." )
 
+                colset = set( _cols.keys() )
+                if not colset.issubset( dbkeys ):
+                    raise ValueError( f"Unknown columns in _cols: {colset-dbkeys}" )
 
-    def close( self ):
-        """Rolls back and closes the connection if appropriate.
+                dbkwargs = { k: v for k, v in zip( _cols, _vals ) }
 
-        If you did stuff you want kept, make sure to call commit.
+            elif isinstance( vals, collections.abc.Mapping ):
+                if _cols is not None:
+                    SCLogger.warning( "_vals is a dict, but _cols is not None; ignoring _cols" )
+                keyset = set( _vals.keys() )
+                if not keyset.issubset( dbkeys ):
+                    raise ValueError( f"Unknown keys in _vals: {keyset-dbkeys}" )
 
-        If the constructor was called with con=None, then the connection
-        will be rolled back.  If the constructor was callled with a
-        non-None none, then this method does nothing.  (In the latter case,
-        this PGDB object is wrapping a connection that was made externally,
-        so whoever made it is responsible for rolling back and closing.)
+                dbkwargs = _vals
 
-        """
-        if self._con_is_mine:
-            self.con.rollback()
-            self.con.close()
-
-
-    def rollback( self ):
-        """Rollback any ongoing transaction.
-
-        Also be all cavalier about python function calling overhead.
-
-        """
-        self.con.rollback()
-
-
-    def commit( self ):
-        """Commit changes to the database.
-
-        Call this if you've done any INSERT or UPDATE or similar
-        commands that change the database, and you want your commands to
-        stick.
-
-        """
-        t0 = time.perf_counter()
-        self.con.commit()
-        t1 = time.perf_counter()
-        self.timings.last_commit_time = t1 - t0
-        self.timings.tot_commit_time += t1 - t0
-        self.remake_cursor( self.curcursorisdict )  # ...is this necessary?
-
-
-    def execute_nofetch( self, q, subdict={}, echo=None, explain=None, analyze=None ):
-        """Runs a query where you don't expect to fetch results.
-
-        Parameters are the same as execute(), except for analyze, which
-        works just like explain, only it does "EXPLAIN ANALYZE" rather
-        than just "EXPLAIN".  Returns nothing.
-
-        """
-
-        t0 = time.perf_counter()
-
-        alreadydid = False
-        if not isinstance( q, ( sql.SQL, sql.Composed ) ):
-            q = sql.SQL( q )
-
-        if SCLogger.instance().get().level <= logging.DEBUG:
-            echo = echo if echo is not None else self.echoqueries
-            explain = explain if explain is not None else self.alwaysexplain
-            analyze = analyze if analyze is not None else self.alwaysanalyze
-            if echo:
-                SCLogger.debug( f"Sending query\n{q.as_string()}\nwith substitutions: {subdict}" )
-
-            nl = '\n'
-            if explain:
-                SCLogger.debug( "Explaining..." )
-                self.cursor.execute( sql.SQL("EXPLAIN ") + q, subdict )
-                rows = self.cursor.fetchall()
-                dex = 'QUERY PLAN' if self.curcursorisdict else 0
-                SCLogger.debug( f"Query plan:\n{nl.join([r[dex] for r in rows])}" )
-            if analyze:
-                SCLogger.debug( "Doing EXPLAIN ANALYZE..." )
-                self.cursor.execute( sql.SQL("EXPLAIN ANALYZE ") + q, subdict )
-                alreadydid = True
-                rows = self.cursor.fetchall()
-                dex = 'QUERY PLAN' if self.curcursorisdict else 0
-                SCLogger.debug( f"Query plan:\n{nl.join([r[dex] for r in rows])}" )
-
-        # NOTE: if we ran with EXPLAIN ANALYZE, any side effects of the query happened!
-        # So don't run the query again.  This is why execute() forces analyze to
-        # be false, because you can't EXPLAIN ANALYZE the query and get the results
-        # all in one call.
-        if not alreadydid:
-            self.cursor.execute( q, subdict )
-
-        if ( SCLogger.instance().get().level <= logging.DEBUG ) and ( echo or explain ):
-            SCLogger.debug( "Query complete." )
-
-        t1 = time.perf_counter()
-        self.timings.last_query_time = t1 - t0
-        self.timings.tot_query_time += t1 - t0
-
-    def execute( self, q, subdict={}, silent=False, echo=None, explain=None ):
-        """Runs a query, and returns either (rows, columns) or just rows.
-
-        Parmaeters
-        ----------
-          q : str or sql.SQL (or a subclass thereof)
-            The query.  Use %(var)s in the string for a substitution, if
-            necessary.  The key "var" must then show up in subdict.
-
-          subdict : dict
-            Substitution dictionary. For every %(var)s that shows up in
-            q, there must be a key "var" in this dictionary with the
-            value to be substituted.  Extra keys are ignored.  Do not
-            pass this if q is a Composed; in that case, you've already
-            built in the substitutions.
-
-          echo : bool, default None
-            If True, echo queries before sending them.  If False, don't.
-            If None, use the default (self.echoqueries, initialized from
-            the db.echoqueries config value).
-
-          explain : bool, default None
-            If True, before running the query run an EXPLAIN on it and
-            send the output to debug logging.  If False, don't.  If
-            None, use the default (self.alwaysexplain, initialized from
-            the db.alwaysexplain config value).
-
-            WARNING: use of this makes you susceptible to SQL injection
-            attacks if you aren't completely and totally confident about
-            where your SQL came from.  Do not get bobby tablesed!
-
-        Returns
-        -------
-          If the current cursor is a dict cursor, returns a list of dictionaries.
-
-          If the current cursor is not a dict cursor, returns two lists.
-          The first is a list of lists, with the rows pulled from the
-          dictionary.  The second is a list of column names.
-
-        """
-        self.execute_nofetch( q, subdict, echo=echo, explain=explain, analyze=False )
-        if self.curcursorisdict:
-            if self.cursor.description is None:
-                return None
             else:
-                if ( echo or explain ):
-                    SCLogger.debug( "Fetching..." )
-                t0 = time.perf_counter()
-                rval = self.cursor.fetchall()
-                t1 = time.perf_counter()
-                self.timings.last_fetch_time = t1 - t0
-                self.timings.tot_fetch_time += t1 - t0
-                if ( echo or explain ):
-                    SCLogger.debug( "...fetched" )
-                return rval
-        else:
-            if self.cursor.description is None:
-                return None, None
-            if ( echo or explain ):
-                SCLogger.debug( "Fetching..." )
-            t0 = time.perf_counter()
-            rows = self.cursor.fetchall()
-            cols = [ desc[0] for desc in self.cursor.description ]
-            t1 = time.perf_counter()
-            self.timings.last_fetch_time = t1 - t0
-            self.timings.tot_fetch_time += t1 - t0
-            if ( echo or explain ):
-                SCLogger.debug( "...fetched" )
-            return rows, cols
+                raise TypeError( f"_vals must be a list, a dict, or None, not a {type(vals)}" )
+
+        # Convert UUIDs here.  Any other postgres-to-python conversions will be handled
+        #  by the DBBase constructor (based on _noconvert).
+        if create_uuidify:
+            for k in dbkwargs.keys():
+                if self.tablemeta[k].data_type == 'uuid':
+                    dbkwargs[k] = None if dbkwargs[k] is None else asUUID( dbkwargs[k] )
+
+        super().__init__( _noconvert=_noconvert, **dbkwargs )
+
+        for k, v in kwargs.items():
+            setattr( self, k, v )
 
 
+# ======================================================================    
+# ======================================================================    
+# ======================================================================    
+# ======================================================================    
+# ======================================================================    
+# ======================================================================    
+# ======================================================================    
 
+        
 
 def db_stat(obj):
-
     """Check the status of an object. It can be one of: transient, pending, persistent, deleted, detached."""
     for word in ['transient', 'pending', 'persistent', 'deleted', 'detached']:
         if getattr(sa.inspect(obj), word):
