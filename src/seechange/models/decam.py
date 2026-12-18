@@ -565,7 +565,7 @@ class DECam(Instrument):
                 # before, or if it was downloaded by another process
                 # while we were waiting for the
                 # calibfile_downloadlock
-                datafile = DataFile.get_by_field_value( 'filepath', str(filepath) )
+                datafile = DataFile.getbyattrs( filepath=str(filepath) )
                 # TODO: what happens if the provenance doesn't match??
 
                 if datafile is None:
@@ -631,7 +631,7 @@ class DECam(Instrument):
                 # Gotta check to see if the file was there because another process pulled
                 #   it down while we were waiting for the lock.
                 with PGDB( dictcursor=True ) as pgdb:
-                    image = Image.get_by_field_value( 'filepath', str(filepath), pgdb=pgdb )
+                    image = Image.getbyattrs( filepath=str(filepath), pgdb=pgdb )
                     if image is not None:
                         q = sql.SQL( textwrap.dedent(
                             """\

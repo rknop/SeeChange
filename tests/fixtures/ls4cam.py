@@ -73,7 +73,7 @@ def ls4_calib_loader( download_url, cache_dir, ls4_chips, ls4_calib_provs ):
                              if which == 'zero'
                              else f"LS4/skyflat_20261112/ls4_ComSkyFlat_20261112_001052_{chip}_B2I2DF" )
 
-                    preexisting = Image.get_by_field_value( 'filepath', base, pgdb=_pgdb )
+                    preexisting = Image.getbyattrs( filepath=base, pgdb=_pgdb )
                     if len( preexisting) > 1:
                         raise RuntimeError( "This should never happen" )
                     elif len( preexisting ) == 1:

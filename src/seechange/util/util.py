@@ -32,13 +32,38 @@ NotDefined = NoValue()
 # **********************************************************************
 # Converts a UUID or string to a UUID, with error checking
 
-def asUUID( id ):
-    """Pass either a UUID or a string representation of one, get a UUID back."""
+def asUUID( id, no_none=False ):
+    """Pass either a UUID or a string representation of one, get a UUID back.
+
+    Will raise an exception if you pass a string that can't be converted
+    to a UUID.  (If id is a string, it's passed as-is to uuid.UUID().)
+    
+    Parameters
+    ----------
+      id: str, UUID, or None
+          The thing to be converted to a UUID.  None is only allowed if
+          no_none is False.
+    
+      no_none: bool, default False
+          If False and id is None, return None.  If True and id is None,
+          raise an exception.
+
+    Returns
+    -------
+      UUID or None
+
+    """
     if isinstance( id, uuid.UUID ):
         return id
-    if not isinstance( id, str ):
+    elif isinstance( id, str ):
+        return uuid.UUID( id )
+    elif id is None:
+        if no_none:
+            raise ValueError( "Passed None to asUUID with no_none=True" )
+        else:
+            return None
+    else:
         raise TypeError( f"asUUID requires a UUID or a str, not a {type(id)}" )
-    return uuid.UUID( id )
 
 
 # **********************************************************************

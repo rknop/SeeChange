@@ -190,14 +190,14 @@ class Reference(Base, UUIDMixin, HasProvenance, HasBitFlagBadness):
                     self._image = Image.get_by_id( self._sources.image_id, pgdb=pgdb)
 
                 if always_reload or ( self._psf is None ):
-                    self._psf = PSF.get_by_field_value( "sources_id", self._sources.id, pgdb=pgdb )
+                    self._psf = PSF.getbyattrs( sources_id=self._sources.id, pgdb=pgdb )
                     if len(self._psf) > 1:
                         raise RuntimeError( "This should never happen" )
                     else:
                         self._psf = self._psf[0]
 
                 if always_reload or ( self._bg is None ):
-                    self._bg = Background.get_by_field_value( "sources_id", self._sources.id, pgdb=pgdb )
+                    self._bg = Background.getbyattrs( sources_id=self._sources.id, pgdb=pgdb )
                     if len(self._bg) > 1:
                         raise RuntimeError( "This should nevner happen" )
                     else:

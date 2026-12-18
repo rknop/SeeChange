@@ -680,7 +680,7 @@ class ImageInfo( BaseView ):
             except Exception:
                 img = None
             if img is None:
-                img = Image.get_by_field_value( "filepath", imgid, pgdb=pgdb )
+                img = Image.getbyattrs( filepath=imgid, pgdb=pgdb )
                 if len( img ) > 1:
                     return f"Multiple images with filepath {imgid}; this should never happen.", 422
                 elif len(img) == 0:
@@ -1374,7 +1374,7 @@ class AllMeasurementsForObj( BaseView ):
             try:
                 _objid = asUUID( objid )
             except Exception:
-                objobj = Object.get_by_field_value( "name", objid )
+                objobj = Object.getbyattrs( name=objid )
                 if len(objobj) == 0:
                     return f"Can't find object with name {objid}", 422
                 objobj = objobj[0]

@@ -170,7 +170,7 @@ class FakeSet(Base, UUIDMixin, HasProvenance, FileOnDiskMixin):
                     raise ValueError( "FakeSet's sources property has wrong id!" )
 
                 if self._psf is None:
-                    self._psf = PSF.get_by_field_value( 'sources_id', self._sources.id, pgdb=pgdb )[0]
+                    self._psf = PSF.getbyattrs( sources_id=self._sources.id, pgdb=pgdb )[0]
                 elif self._psf.sources_id != self._sources.id:
                     raise ValueError( "FakeSet's psf property has wrong id!" )
 

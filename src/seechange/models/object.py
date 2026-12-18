@@ -255,7 +255,7 @@ class Object(Base, UUIDMixin, HasProvenance, SpatiallyIndexed):
                 try:
                     obj = asUUID( obj )
                 except Exception:
-                    objobj = cls.get_by_field_value( 'name', obj, pgdb=pgdb )
+                    objobj = cls.getbyattrs( name=obj, pgdb=pgdb )
                     objobj = None if len(objobj) == 0 else objobj[0]
                 else:
                     objobj = cls.get_by_id( obj, pgdb=pgdb )

@@ -427,7 +427,7 @@ class DiaForcedPhot( Base, UUIDMixin, HasProvenance, HasBitFlagBadness ):
                     obj = asUUID( obj )
                     objobj = Object.get_by_id( obj, pgdb=pgdb )
                 except Exception:
-                    objobj = Object.get_by_field_value( 'name', obj )
+                    objobj = Object.getbyattrs( name=obj )
                     objobj = None if len(objobj) == 0 else objobj[0]
                 if objobj is None:
                     raise RuntimeError( f"Failed to find object {obj}" )

@@ -625,7 +625,7 @@
 #             ptf_ref_zp = ZeroPoint.get_by_id( ptf_ref.zp_id, pgdb=pgdb )
 #             ptf_ref_wcs = WorldCoordinates.get_by_id( ptf_ref_zp.wcs_id, pgdb=pgdb )
 #             ptf_ref_sources = SourceList.get_by_id( ptf_ref_wcs.sources_id, pgdb=pgdb )
-#             ptf_ref_bg = Background.get_by_field_value( 'sources_id', ptf_ref_sources.id, pgdb=pgdb )[0]
+#             ptf_ref_bg = Background.getbyattrs( sources_id=ptf_ref_sources.id, pgdb=pgdb )[0]
 #             ptf_ref_image = Image.get_by_id( ptf_ref_sources.image_id, pgdb=pgdb )
 
 #         offset_image = Image.copy_image( ptf_ref_image )
