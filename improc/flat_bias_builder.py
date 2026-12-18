@@ -489,7 +489,7 @@ class FlatBuilder:
         with PGDB( dictcursor=True ) as pgdb:
             q = ( sql.SQL( "SELECT m._id, m.filepath, {secid}m.ra, m.dec FROM {table} m\n" )
                   .format( table=sql.Identifier( table ),
-                           secid=sql.Identifier("section_id")+sql.SQL(", ") if table=='images' else "" ) )
+                           secid=sql.Identifier("section_id")+sql.SQL(", ") if table=='images' else sql.SQL("") ) )
             if self.pars.find_provenance_id is not None:
                 if self.pars.find_provenance_tag is not None:
                     raise ValueError( "Only specify one of find_provenance_id or find_provenance_tag" )
@@ -1434,7 +1434,7 @@ def main():
                          help=( "If specified then on the resultant image, any pixels whose nmad is more than "
                                 "this factor times 1.4826 times the median NMAD will be masked." ) )
 
-    parser.add_argument( "-m", "--use-instrument-mask", action='store_true', default=False,
+    parser.add_argument( "-m", "--use-instrument-mask", action='store_true', default=argparse.SUPPRESS,
                          help=( "Use the instrument mask?  You probably don't want "
                                 "to set this for biases, but you probably do for flats." ) )
 

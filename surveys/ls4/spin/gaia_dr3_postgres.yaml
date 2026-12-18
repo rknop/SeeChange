@@ -1,0 +1,113 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "4"
+    nersc.gov/collab_uids: "103988"
+    nersc.gov/gid: "95089"
+    nersc.gov/gids: 95089,96414,103988
+    nersc.gov/roles: user
+    nersc.gov/uid: "95089"
+    nersc.gov/username: raknop
+  generation: 6
+  name: postgres
+  namespace: ls4-nersc-gaia-dr3
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      workload.user.cattle.io/workloadselector: deployment-ls4-nersc-gaia-dr3-postgres
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        nersc.gov/collab_uids: "103988"
+        nersc.gov/gid: "95089"
+        nersc.gov/gids: 95089,96414,103988
+        nersc.gov/roles: user
+        nersc.gov/uid: "95089"
+        nersc.gov/username: raknop
+      creationTimestamp: null
+      labels:
+        workload.user.cattle.io/workloadselector: deployment-ls4-nersc-gaia-dr3-postgres
+    spec:
+      affinity: {}
+      containers:
+      - env:
+        - name: POSTGRES_DATA_DIR
+          value: /var/lib/postgresql/data
+        - name: POSTGRES_DBNAME
+          value: gaia_dr3_somecols
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: pgpass
+              name: postgres-secrets
+        image: registry.nersc.gov/m4616/raknop/postgres_q3c:20261217b
+        imagePullPolicy: IfNotPresent
+        name: postgres
+        # command: [ "tail", "-f", "/etc/issue" ]   # uncomment for debugging
+        resources: {}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            add:
+            - CHOWN
+            - DAC_OVERRIDE
+            - FOWNER
+            - SETGID
+            - SETUID
+            drop:
+            - ALL
+          privileged: false
+          readOnlyRootFilesystem: false
+          runAsNonRoot: false
+          # Uncomment the next two only for doing maintenance stuff
+          # runAsUser: 0
+          # runAsGroup: 0
+        stdin: true
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        tty: true
+        volumeMounts:
+        - mountPath: /var/lib/postgresql/data
+          name: postgres
+        - mountPath: /dev/shm
+          name: dshm
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: registry-nersc
+      initContainers:
+      - command:
+        - sh
+        - -c
+        - chown 101:104 /pgdata
+        image: busybox
+        imagePullPolicy: Always
+        name: volume-mount-hack
+        resources: {}
+        securityContext:
+          allowPrivilegeEscalation: false
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /pgdata
+          name: postgres
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: postgres
+        persistentVolumeClaim:
+          claimName: postgres-rknop-20260603
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 128Gi
+        name: dshm

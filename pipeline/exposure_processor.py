@@ -563,7 +563,7 @@ to start it.
 
     args = parser.parse_args()
 
-    SCLogger.setLevel( args.log_level )
+    SCLogger.setLevel( args.log_level.upper() )
 
     reallydelete = args.delete and args.really_delete
     numprocs = args.numprocs if args.numprocs is not None else ( psutil.cpu_count( logical=False ) -1  )
@@ -578,7 +578,7 @@ to start it.
                'nosave': args.do_not_save,
                'do_not_load': args.do_not_load,
                'start_step': args.start_step,
-               'worker_log_level': args.worker_log_level }
+               'worker_log_level': args.worker_log_level.upper() }
     if 'provtag' in vars( args ):
         kwargs['provtag'] = None if args.provtag == "None" else args.provtag
 

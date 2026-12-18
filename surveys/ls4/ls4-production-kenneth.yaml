@@ -1,0 +1,16 @@
+preloads:
+  - ls4-production-config.yaml
+
+archive:
+  archive_url: https://ls4-archive.lbl.gov/
+  verify_cert: true
+  local_read_dir: null
+  local_write_dir: null
+  path_base: base/
+  token: null
+  token_file: /secrets/ls4-production-archive-token
+
+conductor:
+  username: kwlin
+  password_file: /secrets/ls4-production-webap-kwlin
+

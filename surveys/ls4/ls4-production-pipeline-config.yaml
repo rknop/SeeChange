@@ -33,6 +33,7 @@ flat_bias_builder:
   validity_end_offset: null
   flat:
     find_images: true
+    exposure_mode: true
     exposure_mode_use_images: true
     ok_if_num_files_per_section_mismatch: true
     find_provenance_tag: justzero_20261109a
@@ -69,6 +70,7 @@ flat_bias_builder:
     savetype: ComSkyFlat
   bias:
     find_images: true
+    exposure_mode: true
     exposure_mode_use_image: false
     ok_if_num_files_per_section_mismatch: false
     find_provenance_tag: justov_20261109a
