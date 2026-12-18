@@ -221,8 +221,18 @@ detection:
         snr_threshold: 10.0
 
 alerts:
-  send_alerts: false
-  methods: {}
+  send_alerts: true
+  methods:
+    scimma_hopskotch:
+      method: hopskotch
+      enabled: true
+      deepcut: null
+      avro_schema: /seechange/share/avsc/ls4.v0_4.alert.avsc
+      server_url: kafka://kafka.scimma.org/
+      auth_user: raknop-b31ea8bf
+      auth_password: nHxeUzRUWjrORtDsJOv5o8gPGTwsKhi3
+      topic: ls4.ls4.ls4-test-202612
+      previous_source_days: 30               # Not currently implemented
 
 
 lightcurve:
