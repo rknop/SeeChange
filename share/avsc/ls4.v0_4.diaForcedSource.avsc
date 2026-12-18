@@ -3,13 +3,11 @@
   "name": "diaForcedSource",
   "fields": [
     { "name": "diaForcedSourceId",
-      "type": "string",
-      "logcalType": "uuid",
+      "type": { "type": "string", "logicalType": "uuid" },
       "doc": "Unique identifier of this DiaForcedSource."
     },
     { "name": "diaObjectId",
-      "type": [ "null", "string" ],
-      "logicalType": "uuid",
+      "type": [ "null", { "type": "string", "logicalType": "uuid" } ],
       "default": null,
       "doc": "Id of the diaObject this source was associated with."
     },
@@ -26,32 +24,32 @@
       "doc": "Declination coordinate of the center of this diaForcedSource."
     },
     { "name": "band",
-      "type": [ "string", "null" ],
+      "type": [ "null", "string" ],
       "default": null,
       "doc": "Filter band this source was observed with."
     },
     { "name": "fluxZeroPoint",
-      "type": [ "string", "null" ],
+      "type": [ "null", "float" ],
       "default": null,
       "doc": "Zeropoint for apFlux and psfFlux to go to AB magnitude ( m = -2.5*log10(flux) + zp )"
     },
     { "name": "apFlux",
-      "type": [ "float", "null" ],
+      "type": [ "null", "float" ],
       "default": null,
       "doc": "Flux in a 1 FWHM radius aperture on the difference image, not aperture corrected, "
     },
     { "name": "apFluxErr",
-      "type": [ "float", "null" ],
+      "type": [ "null", "float" ],
       "default": null,
       "doc": "Estimated uncertainty of apFlux."
     },
     { "name": "psfFlux",
-      "type": [ "float",  "null" ],
+      "type": [ "null", "float" ],
       "default": null,
       "doc": "Flux for Point Source model on the difference image."
     },
     { "name": "psfFluxErr",
-      "type": [ "float", "null" ],
+      "type": [ "null", "float" ],
       "default": null,
       "doc": "Uncertainty of psfFlux."
     }

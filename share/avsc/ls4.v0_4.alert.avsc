@@ -4,12 +4,11 @@
   "doc": "LS4 alert schema v0.4",
   "fields": [
     { "name": "alertId",
-      "type": "string",
-      "logicalType": "uuid",
+      "type": { "type": "string", "logicalType": "uuid" },
       "doc": "unique alert identifer"
     },
     { "name": "diaObject",
-      "type": [ "ls4.v0_4.diaObject", "null" ],
+      "type": [ "null", "ls4.v0_4.diaObject" ],
       "default": null,
       "doc": "Object of source that triggered alert; diaObject.diaObjectId should match diaSource.diaObjectId"
     },
@@ -18,47 +17,47 @@
       "doc": "The diaSource that triggered this alert"
     },
     { "name": "prvDiaSources",
-      "type": [ { "type": "array", "items": "ls4.v0_4.diaSource" }, "null" ],
+      "type": [ "null", { "type": "array", "items": "ls4.v0_4.diaSource" } ],
       "default": null,
       "doc": "Previous DIA detections of this object"
     },
     { "name": "prvDiaForcedSources",
-      "type": [ { "type": "array", "items": "ls4.v0_4.diaForcedSource" }, "null" ],
+      "type": [ "null", { "type": "array", "items": "ls4.v0_4.diaForcedSource" } ],
       "default": null,
       "doc": "Previous forced photometry of this object if available (null if not)"
     },
     { "name": "mpcRadius",
-      "type": [ "float", null ],
+      "type": [ "null", "float" ],
       "default": null,
       "doc": "Radius in arcseconds of match to minor planets -- NOT CURRENTLY IMPLEMENTED"
     },
     { "name": "mpcID",
-      "type": [ "long", "null" ],
+      "type": [ "null", "long" ],
       "default": null,
       "doc": "IAU Minor Planet Center id of closest minor planet within mpcRadius -- NOT CURRENTLY IMPLEMENTED"
     },
     { "name": "mpcAngularDist",
-      "type": [ "float", "null" ],
+      "type": [ "null", "float" ],
       "default": null,
       "doc": "Distance in arseconds to matched minor planet -- NOT CURRENTLY IMPLEMENTED"
     },
     { "name": "prvDiaNonDetectionLimits",
-      "type": [ { "type": "array", "items": "ls4.v0_4.diaNonDetectionLimit"}, "null" ],
+      "type": [ "null", { "type": "array", "items": "ls4.v0_4.diaNonDetectionLimit"} ],
       "default": null,
       "doc": "Upper limits of previous difference images containing this object that did not have a detection"
     },
     { "name": "cutoutDifference",
-      "type": [  "bytes", "null" ],
+      "type": [ "null", "bytes" ],
       "default": null,
       "doc": "Big-endian 32-bit IEEE float byte array: square cutout on the difference image centered on the source"
     },
     { "name": "cutoutScience",
-      "type": [ "bytes", "null" ],
+      "type": [ "null", "bytes" ],
       "default": null,
       "doc": "Big-endian 32-bit IEEE float byte array: square cutout on the science image centered on the source"
     },
     { "name": "cutoutTemplate",
-      "type": [ "bytes", "null" ],
+      "type": [ "null", "bytes" ],
       "default": null,
       "doc": "Big-endian 32-bit IEEE float byte array: square cutout on the template image centered on the source"
     }

@@ -61,7 +61,7 @@ def test_build_avro_alert_structures( test_config, decam_datastore_through_scori
         assert a['diaObject']['dec'] == pytest.approx( obj.dec, abs=0.1/3600. )
         assert a['diaObject']['xgmatchRadius'] == test_config.value( 'measuring.liumatch_radius' )
         # Matches should always be sorted by distance
-        zippy = list( zip( lsmatches, a['diaObject']['ls-xgboost'] ) )
+        zippy = list( zip( lsmatches, a['diaObject']['ls_xgboost'] ) )
         assert all(m.lsid == am['lsid'] for m, am in zippy )
         assert all(m.ra == pytest.approx( am['ra'], abs=0.1/3600 ) for m, am in zippy )
         assert all(m.dec == pytest.approx( am['dec'], abs=0.1/3600 ) for m, am in zippy )
@@ -150,7 +150,7 @@ def test_send_alerts( test_config, decam_datastore_through_scoring ):
             alert = fastavro.schemaless_reader( io.BytesIO( msg.value() ),
                                                 alerter.methods['test_alert_stream']['schema'] )
             dex = [ i for i in range(len(measurements))
-                    if str( measurements[i].id ) == alert['diaSource']['diaSourceId'] ]
+                    if measurements[i].id == alert['diaSource']['diaSourceId'] ]
             assert len(dex) > 0
             dex = dex[0]
             measurements_seen.add( measurements[dex].id )
@@ -169,13 +169,13 @@ def test_send_alerts( test_config, decam_datastore_through_scoring ):
                                                                       rel=1e-5 )
                 assert alert['diaSource']['apFluxErr'] == pytest.approx( measurements[dex].flux_apertures_err[0]
                                                                          * fluxscale, rel=1e-5 )
-            assert alert['diaObject']['diaObjectId'] == str( measurements[dex].object_id )
+            assert alert['diaObject']['diaObjectId'] == measurements[dex].object_id
             lsmatches = ObjectLegacySurveyMatch.get_object_matches(
                 measurements[dex].object_id,
                 liuserver=test_config.value('measuring.liumatch_server'),
                 radius=test_config.value('measuring.liumatch_radius')
             )
-            zippy = list( zip( lsmatches, alert['diaObject']['ls-xgboost'] ) )
+            zippy = list( zip( lsmatches, alert['diaObject']['ls_xgboost'] ) )
             assert all(m.lsid == am['lsid'] for m, am in zippy )
             assert all(m.ra == pytest.approx( am['ra'], abs=0.1/3600 ) for m, am in zippy )
             assert all(m.dec == pytest.approx( am['dec'], abs=0.1/3600 ) for m, am in zippy )
@@ -249,7 +249,7 @@ def test_alerts_with_previous( test_config, sim_lightcurve_complete_dses ):
                                                 pip.alerter.methods['test_alert_stream']['schema'] )
             # Figure out which measurement this alert goes with
             dex = [ i for i in range( len(curds.measurements))
-                    if str( curds.measurements[i].id ) == alert['diaSource']['diaSourceId'] ]
+                    if curds.measurements[i].id == alert['diaSource']['diaSourceId'] ]
             assert len(dex) > 0
             dex = dex[0]
             measfound.add( curds.measurements[dex].id )
@@ -277,7 +277,7 @@ def test_alerts_with_previous( test_config, sim_lightcurve_complete_dses ):
             #    the previous measurements and previous nondetections#
             #    will be found in the same order as they arein the alerts.
             zippy = list( zip( oldmeas, alert['prvDiaSources'] ) )
-            assert all( str(m.id) == a['diaSourceId'] for m, a in zippy )
+            assert all( m.id == a['diaSourceId'] for m, a in zippy )
             # Can't compare flux directly without getting more stuff out of the
             #   database; we'd need the sub image zeropoint.  (The alert has
             #   converted to nJy.)  TODO, do this.

@@ -221,7 +221,7 @@ class Alerting:
                    'decErr': None,
                    'ra_dec_Cov': None,
                    'xgmatchRadius': liumatch_radius if includeliu else None,
-                   'ls-xgboost': [] if includeliu else None,
+                   'ls_xgboost': [] if includeliu else None,
                    'gaiaDR3Radius': gaiamatch_radius if includegaia else None,
                    'gaiaDR3_id': [] if includegaia else None,
                    'gaiaStarProb': [] if includegaia else None,
@@ -238,7 +238,7 @@ class Alerting:
                                   .all() )
                     if ( len(lsmatches) > 0 ) and ( lsmatches[0].lsid is not None ):
                         for lsmatch in lsmatches:
-                            objdict['ls-xgboost'].append( { 'lsid': lsmatch.lsid,
+                            objdict['ls_xgboost'].append( { 'lsid': lsmatch.lsid,
                                                             'ra': lsmatch.ra,
                                                             'dec': lsmatch.dec,
                                                             'dist': lsmatch.dist,

@@ -1,6 +1,6 @@
 { "type": "record",
   "namespace": "ls4.v0_4",
-  "name": "ls4xgboost",
+  "name": "ls_xgboost",
   "fields": [
     { "name": "lsid",
       "type": "long",
